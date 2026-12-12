@@ -16,6 +16,7 @@ static var _again: AnimationLibrary
 static var _again_rigged := {}     ## id -> the second-name library of a rigged static creature
 const LOOPS := [&"idle", &"walk", &"run", &"guard", &"stagger"]
 
+var held := false           ## stiff as a board: no clip starts or moves on until let go
 var pupils: Array[Node3D] = []
 var anims: AnimationPlayer
 var hand: Node3D            ## put a held thing under here
@@ -151,7 +152,20 @@ func _add_eyes(meta: Dictionary, color: Color) -> void:
 
 
 ## Plays `clip` unless it is already playing. `speed` can change every frame.
+## Stops dead where it is, mid-step or mid-swing; letting go carries on from there.
+func hold(on: bool) -> void:
+	if held == on:
+		return
+	held = on
+	if on:
+		anims.pause()
+	else:
+		anims.play()
+
+
 func play(clip: StringName, speed := 1.0, blend := BLEND) -> void:
+	if held:
+		return
 	if current() != clip or not anims.is_playing():
 		anims.play(clip, blend * maxf(speed, 1.0))
 	anims.speed_scale = speed
@@ -165,6 +179,8 @@ func current() -> StringName:
 ## Starts a one-shot from the beginning even if it is the current clip.
 ## No stop() here: that throws away the pose the cross-fade starts from.
 func restart(clip: StringName, speed := 1.0, from := 0.0, blend := SNAPPY) -> void:
+	if held:
+		return
 	var as_name := clip
 	if anims.assigned_animation == String(clip):
 		as_name = StringName("again/%s" % clip)
@@ -183,6 +199,8 @@ func swing(clip: StringName, seconds: float) -> void:
 
 ## Holds the last frame of a clip (lying asleep, fallen).
 func pose_end(clip: StringName) -> void:
+	if held:
+		return
 	anims.play(clip, 0.0)
 	anims.seek(anims.get_animation(clip).length, true)
 	anims.pause()

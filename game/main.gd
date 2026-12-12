@@ -289,6 +289,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_explore_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--allytest"):
 		_ally_test.call_deferred()
+	elif OS.get_cmdline_user_args().has("--heldtest"):
+		_held_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--bosstest"):
 		_boss_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--factiontest"):
@@ -463,6 +465,22 @@ func _labtest() -> void:
 	if height > 0.4:
 		fails += 1
 	get_viewport().get_texture().get_image().save_png("user://shots/lab_sleep.png")
+	var shrine := Shrine.make(self, player.global_position)
+	add_child(shrine)
+	shrine.interact(player)
+	for f in 40:
+		await get_tree().process_frame
+	var praying := shrine.spell != null and shrine.spell.is_open
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	for f in 10:
+		await get_tree().process_frame
+	var left := praying and not shrine.spell.is_open
+	print("LABTEST shrine opens=%s esc_closes=%s" % [praying, left])
+	if not left:
+		fails += 1
 	Lab.active = false
 	print("LABTEST failed=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
@@ -792,7 +810,13 @@ func _monster_sheet() -> void:
 	for h: float in [0.0, 0.9, 1.8]:
 		Look.part(post, Look.box(Vector3(0.26, 0.025, 0.06)), Color("ffd24a"), Vector3(0, h, 0), Vector3.ZERO, 0.6)
 	var rows: Array = []
+	var only := PackedStringArray()           # --kinds=mimic,war_boiler draws just those
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--kinds="):
+			only = a.get_slice("=", 1).split(",")
 	for kind: StringName in Defs.monsters:
+		if not only.is_empty() and not only.has(String(kind)):
+			continue
 		var m: Monster = _monster(map.start, kind)
 		m.set_physics_process(false)
 		remove_child(m)
@@ -802,6 +826,7 @@ func _monster_sheet() -> void:
 		m.rotation.y = 0.45 + PI
 		if m.disguised:
 			m.disguised = false
+			m._spring()
 		# measure it once it has settled into its idle pose
 		for f in 8:
 			await get_tree().process_frame
@@ -1951,6 +1976,89 @@ func _boss_test() -> void:
 		fails += 1
 	print("BOSSTEST war_boiler_p2=%s lich_phylactery_protected=%s shattered=%s failed=%d" % [wb.phase == 2, reduced, lch.phylactery.broken, fails])
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## Ice and paralysis stop bodies dead (no clip plays, even when struck), ice turns them blue,
+## thawing lets them go; a mimic springs into its creature. A picture too when there is a window.
+## Run: godot --headless --path . -- --heldtest
+func _held_test() -> void:
+	var wait := func(n: int) -> void:
+		for f in n:
+			await get_tree().process_frame
+	await wait.call(30)
+	var fails: Array[String] = []
+	var check := func(what: String, ok: bool) -> void:
+		if not ok:
+			fails.append(what)
+	player.max_hp = 9999.0
+	player.hp = 9999.0
+	for c in creatures.duplicate():
+		c.queue_free()
+	creatures.clear()
+	var pc := map.cell_of(player.global_position)
+	var iced := func(n: Node) -> int:
+		var count := 0
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			count += 1 if mi.has_meta(&"thawed") else 0
+		return count
+	var made: Array[Monster] = []
+	var kinds: Array[StringName] = [&"goblin", &"skeleton", &"war_boiler", &"mimic"]
+	for i in kinds.size():
+		var m := _monster(pc + Vector2i(i - 1, -3), kinds[i])
+		made.append(m)
+	await wait.call(30)
+	var mimic := made[3]
+	check.call("mimic starts as a chest", mimic.disguised and mimic._model == null)
+	mimic._reveal(false)
+	await wait.call(30)
+	check.call("mimic springs into its creature", not mimic.disguised and mimic._model != null)
+	for i in made.size():
+		var m := made[i]
+		var id: StringName = &"paralysed" if i == 1 else &"frozen"
+		m.statuses.add(id, 30.0)
+		var model := m._model
+		check.call("%s has a model" % m.kind, model != null)
+		if model == null:
+			continue
+		var at := model.anims.current_animation_position
+		m.take_hit(1.0, player, Vector3.ZERO, &"slash")
+		model.play(&"run")
+		model.restart(&"attack")
+		await wait.call(20)
+		check.call("%s does not move while %s" % [m.kind, id], not model.anims.is_playing() \
+				and is_equal_approx(at, model.anims.current_animation_position))
+		check.call("%s is blue only if frozen" % m.kind, (iced.call(m) > 0) == (id == &"frozen"))
+	made[0].take_hit(1.0, player)                 # a blunt blow shatters the ice
+	check.call("a blunt blow breaks the ice", not made[0].statuses.has(&"frozen") and iced.call(made[0]) == 0)
+	made[0].statuses.add(&"frozen", 30.0)
+	player.statuses.add(&"frozen", 30.0)
+	await wait.call(5)
+	check.call("your hands ice over", iced.call(player.hands) > 0)
+	if DisplayServer.get_name() != "headless":
+		player.global_rotation.y = 0.0
+		await wait.call(20)
+		await RenderingServer.frame_post_draw
+		DirAccess.make_dir_recursive_absolute("user://shots")
+		_save_shot("user://shots/held.png")
+		var seen_from := player.third_person
+		player.third_person = false
+		player._tp_blend = 0.0
+		await wait.call(20)
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/held_first.png")
+		player.third_person = seen_from
+	player.statuses.remove(&"frozen")
+	check.call("your hands thaw", iced.call(player.hands) == 0)
+	for m in made:
+		m.statuses.remove(&"frozen")
+		m.statuses.remove(&"paralysed")
+	await wait.call(20)
+	for m in made:
+		if m._model and is_instance_valid(m):
+			check.call("%s moves again" % m.kind, m._model.anims.is_playing())
+		check.call("%s is no longer blue" % m.kind, iced.call(m) == 0)
+	print("HELDTEST failed=%d %s" % [fails.size(), ", ".join(fails)])
+	get_tree().quit(1 if fails.size() > 0 else 0)
 
 
 func _faction_test() -> void:

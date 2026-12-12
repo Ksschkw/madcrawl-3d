@@ -39,6 +39,30 @@ static func flame() -> ShaderMaterial:
 	return _flame
 
 
+const ICE := preload("res://shaders/ice.gdshader")
+static var _iced := {}       ## the overlay underneath -> ice with that as its next pass
+
+
+## Ices over every mesh under `root`, or thaws it again. The ink line stays.
+static func chill(root: Node, on: bool) -> void:
+	for n: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh is QuadMesh:
+			continue
+		if on and not mi.has_meta(&"thawed"):
+			var under := mi.material_overlay
+			if not _iced.has(under):
+				var m := ShaderMaterial.new()
+				m.shader = ICE
+				m.next_pass = under
+				_iced[under] = m
+			mi.set_meta(&"thawed", [under])
+			mi.material_overlay = _iced[under]
+		elif not on and mi.has_meta(&"thawed"):
+			mi.material_overlay = (mi.get_meta(&"thawed") as Array)[0]
+			mi.remove_meta(&"thawed")
+
+
 ## Puts the ink line on every mesh under `root`.
 static func outline(root: Node, width := 0.012) -> void:
 	var m := ink(width)

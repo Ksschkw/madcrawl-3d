@@ -119,7 +119,7 @@ func _physics_process(delta: float) -> void:
 		if _windup > 0.0:
 			_cancel_windup()
 		_moving = false
-		if statuses.has(&"dazed") or _dazed_t > 0.0:
+		if (statuses.has(&"dazed") or _dazed_t > 0.0) and not statuses.stiff():
 			_dazed_t = maxf(0.0, _dazed_t - delta)
 			rotation.y += delta * 2.0
 		_update_glint(delta)
@@ -966,6 +966,7 @@ func _unstick() -> void:
 
 func die(by: Node3D) -> void:
 	state = S.DEAD
+	_show_held()                  # a body that dies frozen still falls down
 	remove_from_group(&"interact")
 	scale = Vector3.ONE
 	rotation.x = 0.0
@@ -990,7 +991,17 @@ func set_burning(yes: bool) -> void:
 		statuses.remove(&"burning")
 
 
+## Ice, stone and paralysis stop a body dead: not a twitch. Ice turns it blue.
+func _show_held() -> void:
+	var alive := state != S.DEAD
+	var model := get(&"_model") as CreatureModel
+	if model:
+		model.hold(alive and statuses.stiff())
+	Look.chill(self, alive and statuses.has(&"frozen"))
+
+
 func status_started(id: StringName) -> void:
+	_show_held()
 	if id == &"burning" and state != S.DEAD:
 		if state != S.FLYING:
 			state = S.PANIC
@@ -999,6 +1010,7 @@ func status_started(id: StringName) -> void:
 
 
 func status_ended(id: StringName) -> void:
+	_show_held()
 	if id == &"dazed":
 		_dazed_t = 0.0
 		if poise <= 0.0:

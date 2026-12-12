@@ -27,6 +27,7 @@ var avatar: RiderAvatar
 var anims: AnimationPlayer
 var armour := &""
 var clip := &""
+var held := false            ## stiff: frozen, paralysed or stone
 var _skel: Skeleton3D
 var _sockets := {}
 var _yaw := 0.0              ## which way the body faces, in the world
@@ -105,6 +106,16 @@ func socket(bone: StringName) -> Node3D:
 	return at
 
 
+func hold(on: bool) -> void:
+	if held == on:
+		return
+	held = on
+	if on:
+		anims.pause()
+	else:
+		anims.play()
+
+
 ## A move of its own (drinking, throwing, a kick): shows for `seconds`, then you are moving again.
 func act(name_: StringName, seconds: float, speed := 1.0, from := 0.0) -> void:
 	_restart(name_, speed, from)
@@ -122,6 +133,8 @@ func swing(name_: StringName, seconds: float, total: float) -> void:
 
 
 func _restart(name_: StringName, speed: float, from: float) -> void:
+	if held:
+		return
 	var as_name := StringName("m/%s" % name_)
 	if anims.assigned_animation == String(as_name):
 		as_name = StringName("again/%s" % name_)
@@ -142,6 +155,9 @@ func _play(name_: StringName, speed: float, blend := BLEND) -> void:
 ## Every frame. `s`: velocity (world), on_floor, aim_yaw, combat, guarding, roll_dir (zero when
 ## not rolling), dead.
 func drive(delta: float, s: Dictionary) -> void:
+	if held and not s.dead:
+		global_rotation.y = _yaw      # nor does it turn when you look about
+		return
 	var aim: float = s.aim_yaw
 	if not _started:
 		_started = true

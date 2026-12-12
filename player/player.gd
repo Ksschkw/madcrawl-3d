@@ -2110,7 +2110,23 @@ func shove(v: Vector3) -> void:
 	velocity += v
 
 
+## Your own body stops as stiff as anyone's: the one seen from behind holds its pose (the
+## hands do too, in _feel), and ice covers both.
+func _show_held() -> void:
+	var iced := hp > 0.0 and statuses.has(&"frozen")
+	if _body_model:
+		_body_model.hold(hp > 0.0 and statuses.stiff())
+		Look.chill(_body_model, iced)
+	if hands:
+		Look.chill(hands, iced)
+
+
+func status_ended(_id: StringName) -> void:
+	_show_held()
+
+
 func status_started(id: StringName) -> void:
+	_show_held()
 	if id == &"burning":
 		if xp_sys and xp_sys.has_flag(&"burn_immune"):
 			statuses.remove(&"burning")
@@ -2120,6 +2136,7 @@ func status_started(id: StringName) -> void:
 
 func _die(by: Node3D, kind: StringName) -> void:
 	hp = 0.0
+	_show_held()                  # let go, so the body can fall
 	# what the clone was wearing, for the record
 	Run.weapon_id = weapon_id
 	Run.armor_id = armor_id
@@ -2206,8 +2223,9 @@ func _feel(delta: float, spd: float) -> void:
 	_third_person_view(real_dt, spd)
 	_fov_kick = move_toward(_fov_kick, 0.0, real_dt * 28.0)
 	cam.fov = 80.0 + _fov_kick - zoom
-	# swing: the right hand sweeps across
-	_swing_t = maxf(0.0, _swing_t - delta)
+	# swing: the right hand sweeps across (held stiff, it hangs wherever it had got to)
+	if not statuses.stiff():
+		_swing_t = maxf(0.0, _swing_t - delta)
 	var s := swing_progress()
 	var arc := sin(s * PI)
 	match _swing_step:
@@ -2230,7 +2248,8 @@ func _feel(delta: float, spd: float) -> void:
 	else:
 		cam.rotation.z = lerpf(cam.rotation.z, 0.0, 0.2)
 	# kick: the boot shoots forward from below
-	_kick_t = maxf(0.0, _kick_t - delta)
+	if not statuses.stiff():
+		_kick_t = maxf(0.0, _kick_t - delta)
 	if _kick_t > 0.0:
 		var k := sin((1.0 - _kick_t / 0.35) * PI)
 		_leg.position = Vector3(0.1, -0.9 + k * 0.45, -0.3 - k * 0.55)

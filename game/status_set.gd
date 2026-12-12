@@ -46,6 +46,11 @@ func has(id: StringName) -> bool:
 	return active.has(id)
 
 
+## Frozen, paralysed or turned to stone: the body cannot so much as twitch.
+func stiff() -> bool:
+	return active.has(&"frozen") or active.has(&"paralysed") or active.has(&"petrified")
+
+
 func remove(id: StringName) -> void:
 	if not active.has(id):
 		return

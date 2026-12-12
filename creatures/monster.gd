@@ -19,6 +19,7 @@ var _wave := 0                  ## how many times the boss has called for help
 var _pop_t := 0.0
 var _model: CreatureModel       ## null: this one is still primitives
 var _static_model: Node3D       ## a Meshy mesh with no rig, animated like the primitives were
+var _floats: Array[Tween] = []     ## the idle drift of loose armour pieces
 var _asleep := false
 var _swings := 0
 var _breath := 0.0
@@ -108,7 +109,8 @@ func setup_monster(w: Node, at: Vector2i, the_kind: StringName) -> void:
 	add_child(_parts)
 	body = _parts
 	_build_body()
-	_use_static(_def.get("model", kind))
+	if not disguised:                 # a mimic wears the chest until it springs
+		_use_static(_def.get("model", kind))
 	if _def.has("tint"):
 		_paint(&"tint", _def.tint)
 	if _def.has("paint"):
@@ -279,6 +281,20 @@ func _bob_piece(piece: Node3D, half: float) -> void:
 	var tw := piece.create_tween().set_loops()
 	tw.tween_property(piece, ^"position:y", base + 0.07, half).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(piece, ^"position:y", base - 0.03, half).set_trans(Tween.TRANS_SINE)
+	_floats.append(tw)
+	if statuses.stiff():
+		tw.pause()
+
+
+## Floating armour stops floating too.
+func _show_held() -> void:
+	super()
+	for tw in _floats:
+		if tw.is_valid():
+			if state != S.DEAD and statuses.stiff():
+				tw.pause()
+			else:
+				tw.play()
 
 
 func _relative_box(mi: MeshInstance3D) -> AABB:
@@ -824,6 +840,26 @@ func interact(by: Node3D) -> void:
 	super.interact(by)
 
 
+## The chest is swapped for the creature it always was, a good deal bigger than the chest.
+func _spring() -> bool:
+	if not ResourceLoader.exists("%smimic.glb" % STATIC_DIR):
+		return false
+	_hidden.clear()
+	if _lid:
+		_parts.remove_child(_lid)     # so it is not measured as part of the body
+		_lid.queue_free()
+		_lid = null
+	_use_static(&"mimic")
+	if _model == null:
+		return false
+	_model.scale *= 1.5
+	_model.height *= 1.5
+	var full := _model.scale
+	_model.scale = full * Vector3(1.0, 0.45, 1.0)
+	create_tween().tween_property(_model, "scale", full, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	return true
+
+
 ## A chest no more: the lid flies open, the teeth show, and it snaps at whoever got close.
 func _reveal(ambush := false) -> void:
 	if not disguised:
@@ -833,10 +869,14 @@ func _reveal(ambush := false) -> void:
 		remove_from_group(&"interact")
 	display_name = String(_def.get("name", "mimic"))
 	sight = 15.0
-	for n in _hidden:
-		n.visible = true
-	if _lid:
-		create_tween().tween_property(_lid, "rotation:x", 1.15, 0.1)
+	var sprung := _spring()
+	_show_held.call_deferred()        # a frozen chest springs into a frozen mimic
+	if not sprung:
+		# no model for it: the chest opens its own lid and shows its own teeth
+		for n in _hidden:
+			n.visible = true
+		if _lid:
+			create_tween().tween_property(_lid, "rotation:x", 1.15, 0.1)
 	Sfx.at(&"roar", global_position, 2.0, 1.45)
 	world.noise(global_position, 14.0)
 	_attack_cd = 0.25
@@ -1003,7 +1043,7 @@ func _dust_puff(at: Vector3, size: float) -> void:
 	tw.chain().tween_callback(root.queue_free)
 
 
-## Held still by ice, stone or paralysis; dazed ones sway.
+## Held still by ice, stone or paralysis (Creature._show_held); dazed ones stagger.
 func status_started(id: StringName) -> void:
 	super(id)
 	if _model == null or state == S.DEAD or not statuses.flag(&"cannot_act"):
