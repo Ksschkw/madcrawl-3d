@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--splittest"):
+		_splittest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--levelshot"):
 		_levelshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--pauseshot"):
@@ -717,6 +719,40 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --headless --path . -- --splittest   (the cube sheds, slimes split, levitation lifts)
+func _splittest() -> void:
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+	await wait.call(1.0)
+	player.max_hp = 9999.0
+	player.hp = 9999.0
+	var count := func(kind: StringName) -> int:
+		return creatures.filter(func(c: Creature) -> bool:
+			return c is Monster and (c as Monster).kind == kind and c.state != Creature.S.DEAD).size()
+	var here := map.cell_of(player.global_position)
+	var cube := _monster(here, &"great_cube")
+	cube.take_hit(cube.max_hp * 0.55, player)
+	await wait.call(0.6)
+	var shed: int = count.call(&"cube_slime")
+	for c in creatures.duplicate():
+		if c is Monster and (c as Monster).kind == &"cube_slime":
+			c.die(player)
+			break
+	await wait.call(0.6)
+	var drops: int = count.call(&"cube_drop")
+	cube.statuses.add(&"levitating", 5.0)
+	player.statuses.add(&"levitating", 5.0)
+	await wait.call(1.2)
+	var up_m := cube._parts.position.y
+	var up_p := player.head.position.y
+	cube.statuses.remove(&"levitating")
+	player.statuses.remove(&"levitating")
+	await wait.call(1.2)
+	var ok: bool = shed == 2 and drops == 2 and up_m > 0.8 and up_p > 2.0 and absf(player.head.position.y - 1.6) < 0.02
+	print("SPLITTEST slimes=%d droplets=%d lift=%.2f eye=%.2f back=%.2f %s" % [shed, drops, up_m, up_p, player.head.position.y, "ok" if ok else "FAILED"])
 	get_tree().quit()
 
 

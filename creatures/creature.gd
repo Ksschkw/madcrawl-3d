@@ -114,8 +114,11 @@ func _physics_process(delta: float) -> void:
 		poise = minf(poise_max, poise + poise_max * 0.65 * delta)
 	if faction == &"player" and hp < max_hp:
 		heal(maxf(0.45, max_hp * 0.035) * delta)
-	if statuses.flag(&"cannot_act") and state != S.FLYING:
-		# frozen, paralysed, stone or dazed: whatever it was winding up is lost
+	var adrift := statuses.has(&"levitating") and not has_meta(&"flies")
+	if adrift and state != S.FLYING:
+		rotation.y += delta * 0.9
+	if (statuses.flag(&"cannot_act") or adrift) and state != S.FLYING:
+		# frozen, paralysed, stone, dazed or floating: whatever it was winding up is lost
 		if _windup > 0.0:
 			_cancel_windup()
 		_moving = false

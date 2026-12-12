@@ -6,6 +6,8 @@ extends Creature
 var kind := &"goblin"
 var _def: Dictionary = {}
 var _parts: Node3D
+var _shed := 0         ## how many times it has come apart
+var _lift := 0.0       ## held off the floor by levitation
 var _pupils: Array[Node3D] = []
 var _swing := 0.0
 var _hurt := 0.0
@@ -88,6 +90,8 @@ func setup_monster(w: Node, at: Vector2i, the_kind: StringName) -> void:
 	_tac = TACTICS.get(tactic, {})
 	_tac_dir = 1.0 if rng.randf() < 0.5 else -1.0
 	_fly_h = float(_tac.get("high", 0.0))
+	if _fly_h > 0.0:
+		set_meta(&"flies", true)
 	var voice: Array = _def.get("voice", ["male", 1.0])
 	voice_kind = String(voice[0])
 	voice_pitch = float(voice[1])
@@ -1117,6 +1121,8 @@ func status_ended(id: StringName) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if state != S.DEAD:
+		_hoist(delta)
 	var after := float(_def.get("enrage_after", 0.0))
 	if after > 0.0 and state == S.HUNT and is_instance_valid(grudge) and not statuses.flag(&"cannot_act"):
 		_fought += delta
@@ -1289,7 +1295,7 @@ func _animate(delta: float) -> void:
 		_parts.rotation.x = lerpf(_parts.rotation.x, 0.0, minf(1.0, delta * 10.0))
 	if _hurt > 0.0:
 		squash = 0.8
-	_parts.position.y = bob
+	_parts.position.y = bob + _lift
 	_parts.scale = _parts.scale.lerp(Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash)) * _size, minf(1.0, delta * 12.0))
 
 
@@ -1432,6 +1438,10 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := 
 	super(amount, from, push, kind_of_hit, poise_dmg, zone, props)
 	if state == S.DEAD:
 		return
+	# pulled apart: two come away at three quarters, half and a quarter of its life
+	while _def.has("sheds") and _shed < 3 and hp <= max_hp * (0.75 - 0.25 * _shed):
+		_shed += 1
+		_split.call_deferred(_def.sheds)
 	var enrage := float(_def.get("enrage_below", 0.0))
 	if enrage > 0.0 and hp <= max_hp * enrage:
 		_go_berserk()
@@ -1441,6 +1451,42 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := 
 	if _def.get("summon_waves", false) and _wave < 2 and hp < max_hp * [0.66, 0.33][_wave]:
 		_wave += 1
 		_summon()
+
+
+## Two smaller ones burst out of this one and come for whoever it was after.
+func _split(into: StringName) -> void:
+	if world == null or not is_inside_tree():
+		return
+	Sfx.at(&"crate", global_position, 2.0, 0.55)
+	world.noise(global_position, 12.0)
+	var side := global_basis.x
+	for i in 2:
+		var at := global_position + side * (hit_radius + 0.4) * (1.0 if i == 0 else -1.0)
+		var cell_at: Vector2i = world.map.cell_of(at)
+		if not world.map.walkable(cell_at):
+			cell_at = cell()
+			at = global_position
+		var piece: Monster = world._monster(cell_at, into)
+		piece.global_position = global_position
+		piece.faction = faction
+		piece.grudge = grudge if is_instance_valid(grudge) else world.player
+		piece.state = S.HUNT
+		var full: Vector3 = piece._parts.scale
+		piece._parts.scale = full * 0.15
+		var tw := piece.create_tween().set_parallel()
+		tw.tween_property(piece, ^"global_position", at, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(piece._parts, ^"scale", full, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if world.player:
+		world.player.said.emit("The %s comes apart!" % display_name)
+
+
+## Levitating, a thing that cannot fly hangs helpless off the floor.
+func _hoist(delta: float) -> void:
+	var up := _fly_h <= 0.0 and statuses.has(&"levitating")
+	if not up and _lift <= 0.0:
+		return
+	_lift = move_toward(_lift, 1.1 if up else 0.0, delta * 2.2)
+	_parts.position.y = _lift + (sin(Time.get_ticks_msec() * 0.003) * 0.09 if up else 0.0)
 
 
 ## For good: faster, harder, bigger, red all over, and it says so.
@@ -1839,6 +1885,10 @@ func die(by: Node3D) -> void:
 		if world.player:
 			world.player.said.emit("A key clatters free.")
 	_drop_stolen()
+	if _def.has("splits_into"):
+		_split.call_deferred(_def.splits_into)
+		# nothing is left of it but the two pieces
+		create_tween().tween_property(_parts, ^"scale", Vector3.ZERO, 0.25)
 	match _def.get("on_death", &""):
 		&"release_gas":
 			_release_gas()

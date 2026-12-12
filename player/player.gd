@@ -72,6 +72,8 @@ const LOCK_RANGE := 15.0
 const AUTO_LOCK_NEAR := 5.0    ## an enemy this close is locked on to by itself
 const AUTO_LOCK_FAR := 8.0     ## and let go past this
 
+const EYE_Y := 1.6     ## where the head sits (player.tscn)
+var _hover := 0.0
 @onready var head: Node3D = $Head
 @onready var cam: Camera3D = $Head/Camera
 @onready var hands: Node3D = $Head/Camera/Hands
@@ -1147,9 +1149,22 @@ func _tick_charms(delta: float) -> void:
 				s.set_meta(&"rprog", prog)
 
 
+## Levitating lifts eye and body off the floor, bobbing.
+func _hoist(delta: float) -> void:
+	var up := statuses.has(&"levitating")
+	if not up and _hover <= 0.0:
+		return
+	_hover = move_toward(_hover, 0.55 if up else 0.0, delta * 1.4)
+	var y := _hover + (sin(Time.get_ticks_msec() * 0.0028) * 0.06 if up else 0.0)
+	head.position.y = EYE_Y + y
+	if _body:
+		_body.position.y = y
+
+
 func _physics_process(delta: float) -> void:
 	if hp <= 0.0:
 		return
+	_hoist(delta)
 	var busy := SpellCircle.any_open() or CompareCard.open_now
 	var turn := float(Input.is_physical_key_pressed(KEY_L)) - float(Input.is_physical_key_pressed(KEY_J))
 	var tilt := float(Input.is_physical_key_pressed(KEY_U))
@@ -1887,6 +1902,21 @@ func _use() -> void:
 
 ## One key per item for now: drink it if it can be drunk, otherwise throw it. (The radial
 ## menu will offer every use: docs/plan/02.)
+func _splash(col: Color) -> void:
+	var p := Runics.sparks(col, 36, 0.9)
+	p.one_shot = true
+	p.explosiveness = 0.75
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.55
+	p.initial_velocity_min = 0.3
+	p.initial_velocity_max = 1.1
+	p.gravity = Vector3(0, 1.4, 0)
+	p.position = Vector3(0, 0.9, 0)
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.emitting = true
+
+
 func use_item(id: StringName) -> void:
 	if pack.count(id) <= 0:
 		said.emit("none left")
@@ -1919,7 +1949,8 @@ func _drink_stack(s: ItemStack) -> void:
 	_body_act(&"drink", 1.0, 3.0, 0.8)
 	_rooted_t = 0.75
 	Sfx.play(&"perk")
-	said.emit("+%d health" % roundi(hp - before) if hp > before else Run.display_name(s))
+	said.emit("+%d health" % roundi(hp - before) if hp > before else "%s: %s" % [Run.display_name(s), def.get("note", "")])
+	_splash(def.get("color", Color.WHITE))
 	Bus.item_used.emit(def.id, &"drink", self)
 
 
@@ -2174,6 +2205,8 @@ func status_started(id: StringName) -> void:
 			statuses.remove(&"burning")
 			return
 		said.emit("YOU ARE ON FIRE!")
+	elif id == &"levitating":
+		said.emit("Your feet leave the floor!")
 
 
 func _die(by: Node3D, kind: StringName) -> void:
