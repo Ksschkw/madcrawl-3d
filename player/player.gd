@@ -545,6 +545,15 @@ func swap_equipped(slot: StringName, s: ItemStack) -> ItemStack:
 	return old
 
 
+## True if `s` can go in; if not, says so. Every pickup, purchase and theft asks this first.
+func make_room(s: ItemStack) -> bool:
+	if pack.can_take(s):
+		return true
+	said.emit("Your pack is full. Drop something first [I].")
+	Sfx.play(&"bump", -4.0, 0.7)
+	return false
+
+
 func add_item(id: StringName, n := 1) -> void:
 	pack.add(ItemStack.make(id, n))
 
@@ -949,7 +958,7 @@ func throw_off_hand() -> void:
 
 
 func _check_load() -> void:
-	pack.slots = 10 + strength
+	pack.slots = 6 + strength
 	if pack.over():
 		statuses.add(&"burdened")
 	else:

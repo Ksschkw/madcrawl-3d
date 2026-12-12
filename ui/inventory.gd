@@ -172,7 +172,7 @@ func _refresh() -> void:
 		return
 	var pack := player.pack
 	_header.text = "PACK  %d / %d slots      STR %d      %d gold   %d keys" % [pack.used(), pack.slots, player.strength, player.gold, player.keys]
-	_header.modulate = Color(1.0, 0.55, 0.45) if pack.over() else Color.WHITE
+	_header.modulate = Color(1.0, 0.55, 0.45) if pack.full() else Color.WHITE
 	for c in _grid.get_children():
 		_grid.remove_child(c)
 		c.queue_free()

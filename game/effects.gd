@@ -665,7 +665,7 @@ static func _v_boost_str(e: Dictionary, ctx: EffectCtx) -> void:
 		if t.get(&"strength") != null:
 			t.strength += delta
 			if t.get(&"pack") != null:
-				t.pack.slots = 10 + t.strength
+				t.pack.slots = 6 + t.strength
 			if ctx.world and t == ctx.world.get(&"player"):
 				Run.strength = t.strength
 		elif t is Creature:

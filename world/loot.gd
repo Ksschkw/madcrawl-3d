@@ -143,7 +143,8 @@ func title() -> String:
 
 
 func prompt(p: Player) -> String:
-	return "[E] take  " + describe(p)
+	var full := kind == &"consumable" and not p.pack.can_take(stack if stack else ItemStack.make(id))
+	return ("PACK FULL  —  " if full else "[E] take  ") + describe(p)
 
 
 func interact(p: Player) -> void:
@@ -162,6 +163,8 @@ func describe(p: Player) -> String:
 
 ## Taken by the player. Gear swaps with what they hold; the rest is simply theirs.
 func take(p: Player) -> void:
+	if kind == &"consumable" and not p.make_room(stack if stack else ItemStack.make(id)):
+		return                      # it stays where it is
 	Sfx.play(&"ui_pick")
 	var from_altar := not altar_mates.is_empty()
 	for o in altar_mates:

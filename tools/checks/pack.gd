@@ -15,7 +15,7 @@ func _ready() -> void:
 	_check("full pack still takes a matching potion", p.can_take(ItemStack.make(&"brew")))
 	_check("full pack warns about a new thing", not p.can_take(ItemStack.make(&"firebomb")))
 	p.add(ItemStack.make(&"firebomb"))
-	_check("but never refuses it", p.over() and p.count(&"firebomb") == 1)
+	_check("adding past it still holds the thing", p.over() and p.count(&"firebomb") == 1)
 	var one := p.take(brew.uid)
 	_check("taking one splits the stack", one.count == 1 and one != brew and brew.count == 2)
 	var rest := p.take(brew.uid, 99)
@@ -33,7 +33,7 @@ func _ready() -> void:
 	var player: Player = load("res://player/player.tscn").instantiate()
 	Run.give_to(player)
 	_check("the player is given the pack", player.weapon_id == &"club" and player.armor_id == &"rags"
-		and player.pack.count(&"brew") == 1 and player.pack.slots == 14)
+		and player.pack.count(&"brew") == 1 and player.pack.slots == 10)
 	var axe := ItemStack.make(&"axe")
 	axe.enchant = 2
 	var old := player.swap_equipped(&"weapon", axe)

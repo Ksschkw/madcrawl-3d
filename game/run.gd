@@ -394,7 +394,7 @@ func give_to(p: Player) -> void:
 	p.keys = keys
 	p.statuses.active.clear()
 	p.strength = strength
-	p.pack.slots = 10 + strength
+	p.pack.slots = 6 + strength
 	p.pack.load_array(carried, next_uid)
 	p.equipped = equipped.duplicate()
 	p.quick.assign(quick)

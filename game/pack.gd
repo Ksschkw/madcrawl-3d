@@ -1,12 +1,13 @@
 class_name Pack
 extends RefCounted
 ## What you carry (docs/plan/02 §3). Capacity is in slots: a stack costs its item's weight,
-## however many are in it. Nothing is ever refused: over capacity you are merely burdened.
+## however many are in it. A full pack takes nothing new off the floor or a shelf (the caller
+## asks can_take first); only lost strength can leave you over, and then you are burdened.
 
 signal changed
 
 var stacks: Array[ItemStack] = []
-var slots := 14
+var slots := 10
 var next_uid := 1
 
 
@@ -21,7 +22,11 @@ func over() -> bool:
 	return used() > slots
 
 
-## Fits without making you burdened.
+func full() -> bool:
+	return used() >= slots
+
+
+## Fits: it stacks on a like thing, or there is a slot for it.
 func can_take(s: ItemStack) -> bool:
 	return _match(s) != null or used() + s.weight() <= slots
 

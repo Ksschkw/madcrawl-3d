@@ -652,8 +652,8 @@ class ShopPedestal extends Node3D:
 		return "[E] Steal %s\nNo coin: that is theft" % label
 
 	func interact(p: Player) -> void:
-		if sold:
-			return
+		if sold or not p.make_room(ItemStack.make(item_id, 1)):
+			return                  # no charge for what you cannot carry
 		var thieves := int(world.reputation.get(&"thief", 0))
 		var p_cost := price * (2 if thieves > 0 else 1)
 		if p.gold < p_cost:

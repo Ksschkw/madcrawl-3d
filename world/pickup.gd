@@ -90,7 +90,7 @@ func interact(p: Node3D) -> void:
 		return
 	var pl := p as Player
 	var st := get_meta(&"stack") as ItemStack
-	if st == null:
+	if st == null or not pl.make_room(st):
 		return
 	pl.pack.add(st)
 	pl.said.emit("Picked up " + Run.display_name(st))
