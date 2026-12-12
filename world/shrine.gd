@@ -109,7 +109,7 @@ func interact(p: Player) -> void:
 		p.cam.add_child(spell)
 	else:
 		(spell.content as ShrinePanel).refresh()
-	spell.toggle()
+	spell.open()         # E only reaches a shrine while its panel is shut
 
 
 func take_boon(p: Player, idx: int) -> void:
@@ -226,7 +226,10 @@ class ShrinePanel extends PanelContainer:
 		close.pressed.connect(func() -> void: shrine.spell.close())
 		_box.add_child(close)
 
-	func handle_key(k: Key) -> bool:
+	func handle_key(event: InputEventKey) -> bool:
+		if event.echo:
+			return false
+		var k := event.physical_keycode
 		match k:
 			KEY_1, KEY_2, KEY_3:
 				var idx := int(k) - int(KEY_1)
