@@ -16,6 +16,7 @@ var map: DungeonMap
 var seen := PackedByteArray()   ## 1 = in sight now
 var _acc := 0.0
 var _last := Vector2i(-99, -99)
+var _stale := 0.0
 var _open_doors := -1
 
 
@@ -33,13 +34,19 @@ func _process(delta: float) -> void:
 		for dp: Node3D in world.view.doors.values():
 			if is_instance_valid(dp) and float(dp.get_meta(&"open", 0.0)) >= 0.45:
 				open_n += 1
-	if _acc < 0.1 and here == _last and open_n == _open_doors:
+	var moved := here != _last or open_n != _open_doors
+	if _acc < 0.1 and not moved:
 		return
+	_stale += _acc
 	_acc = 0.0
 	_last = here
 	_open_doors = open_n
-	compute(here)
-	apply()
+	# walls break and gas drifts, so look again now and then even standing still
+	if moved or _stale >= 0.5:
+		_stale = 0.0
+		compute(here)
+		_apply_still()
+	_apply_moving()
 
 
 func visible_cell(c: Vector2i) -> bool:
@@ -110,6 +117,12 @@ func _cast(o: Vector2i, row: int, start: float, end: float, xx: int, xy: int, yx
 
 
 func apply() -> void:
+	_apply_still()
+	_apply_moving()
+
+
+## Rock and dressing stay put: they change only when what is in sight does.
+func _apply_still() -> void:
 	var view: DungeonView = world.view
 	var C := DungeonView.CHUNK_M
 	for ch: Vector2i in view.chunk_nodes:
@@ -127,6 +140,11 @@ func apply() -> void:
 	for d in view.decor:
 		if is_instance_valid(d):
 			d.visible = near_visible(map.cell_of(d.global_position)) or d.global_position.distance_to(here) < 14.0
+
+
+## People and things move about, so they are looked at every time.
+func _apply_moving() -> void:
+	var here: Vector3 = world.player.global_position
 	for c: Creature in world.creatures:
 		if is_instance_valid(c):
 			c.visible = near_visible(c.cell())

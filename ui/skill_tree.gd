@@ -499,6 +499,10 @@ func _sphere_grid_mesh(radius: float) -> ArrayMesh:
 # --- Animation & Visual Updates -----------------------------------------------------------
 
 func _process(delta: float) -> void:
+	# nothing to animate while the circle that shows it is shut
+	var shown_in := get_viewport() as SubViewport
+	if shown_in and shown_in.render_target_update_mode == SubViewport.UPDATE_DISABLED:
+		return
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_t += real
 

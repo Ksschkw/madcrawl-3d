@@ -140,6 +140,8 @@ var _shake := 0.0
 var _flash := 0.0
 var _signature := ""
 var _redraw := 0.0
+var _dirty := false
+var _web := OS.has_feature("web")
 
 
 func _init(the_player: Player) -> void:
@@ -217,8 +219,10 @@ func _process(delta: float) -> void:
 		changing = true
 	# sigils drain, glyphs turn and the flame licks at a modest rate
 	_redraw -= real
-	if changing or (_redraw <= 0.0 and opacity > 0.5):
-		_redraw = 0.1
+	_dirty = _dirty or changing
+	if (_dirty and (_redraw <= 0.0 or not _web)) or (_redraw <= 0.0 and opacity > 0.5):
+		_redraw = 0.066 if _dirty else 0.1
+		_dirty = false
 		redraw(face)
 
 	var resting := _quiet > 4.0 and player.hp >= player.max_hp and player.statuses.active.is_empty() \

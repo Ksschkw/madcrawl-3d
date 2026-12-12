@@ -682,7 +682,10 @@ func _show_controls(full: bool) -> void:
 	var grid := _controls_rows[0].get_parent() as GridContainer if not _controls_rows.is_empty() else null
 	if grid:
 		grid.columns = 2 if full else 1
-	_controls.size = Vector2.ZERO
+	# shrink to nothing at its own corner; it grows back up and to the right as far as it
+	# needs (setting `size` would hold the top still and push the rest off the screen)
+	_controls.offset_top = _controls.offset_bottom
+	_controls.offset_right = _controls.offset_left
 
 func _controls_card() -> InkPanel:
 	var p := InkPanel.new()

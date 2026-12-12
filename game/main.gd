@@ -11,6 +11,7 @@ const HUD := preload("res://ui/hud.gd")
 
 ## the title card shows once per launch, not on every floor's reload
 static var _title_shown := false
+static var _lab_asked := false
 var map: DungeonMap
 var view: DungeonView
 var sim: GridSim
@@ -44,6 +45,15 @@ var breakables_made := 0
 func _ready() -> void:
 	Clock.reset()
 	_read_options()
+	# -- --lab opens straight into the Test Lab; the real run stays on disk untouched
+	var straight_to_lab := OS.get_cmdline_user_args().has("--lab") and not _lab_asked
+	if straight_to_lab:
+		_lab_asked = true
+		Lab.active = true
+		Run.snapshot_path = Lab.LAB_SAVE
+		Run.new_run()
+		depth = Run.depth
+		floor_seed = Run.floor_seed()
 	Options.sound()
 	DisplayServer.window_set_title("Madcrawl")
 	var title: TitleScreen
@@ -64,6 +74,8 @@ func _ready() -> void:
 	while title and not title.settled():
 		await get_tree().process_frame
 	await _build_floor(floor_seed, title)
+	if straight_to_lab:
+		Options.apply(player)
 	if title:
 		title.dismissed.connect(func() -> void:
 			Options.apply(player)

@@ -11,9 +11,18 @@ const EXIT := Color(0.35, 1.0, 0.75)
 ## `centre` are drawn. `dot` is the size of a mark in pixels.
 static func paint(ci: CanvasItem, world: Node, explored: Explored, to_px: Transform2D, dot: float,
 		centre := Vector2.ZERO, within := 0.0) -> void:
+	ci.draw_set_transform_matrix(to_px)
+	paint_cells(ci, world, explored, to_px.get_scale().x, centre, within)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	paint_marks(ci, world, explored, to_px, dot, centre, within)
+
+
+## Flagstones and walls, drawn in cell units: whoever draws them sets the transform, so a
+## dial that only turns and slides need not draw them again. `px` is pixels to a cell.
+static func paint_cells(ci: CanvasItem, world: Node, explored: Explored, px: float,
+		centre := Vector2.ZERO, within := 0.0) -> void:
 	var map: DungeonMap = explored.map
 	var fov: Fov = world.fov
-	var px := to_px.get_scale().x
 	var list: Array[Vector2i] = explored.cells
 	if within > 0.0:
 		list = []
@@ -25,7 +34,6 @@ static func paint(ci: CanvasItem, world: Node, explored: Explored, to_px: Transf
 					list.append(c)
 
 	var walls := PackedVector2Array()
-	ci.draw_set_transform_matrix(to_px)
 	for c in list:
 		var kind: int = map.at(c)
 		if kind == DungeonMap.T.WALL:
@@ -50,8 +58,13 @@ static func paint(ci: CanvasItem, world: Node, explored: Explored, to_px: Transf
 				walls.append(at + side[2])
 	if not walls.is_empty():
 		ci.draw_multiline(walls, BRASS, maxf(2.0, px * 0.16) / px)
-	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
+
+## Stairs, loot, monsters and you.
+static func paint_marks(ci: CanvasItem, world: Node, explored: Explored, to_px: Transform2D, dot: float,
+		centre := Vector2.ZERO, within := 0.0) -> void:
+	var map: DungeonMap = explored.map
+	var fov: Fov = world.fov
 	var half := Vector2(0.5, 0.5)
 	var near := func(c: Vector2i) -> bool: return within <= 0.0 or (Vector2(c) + half).distance_to(centre) <= within
 	var pulse := 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.005)

@@ -82,8 +82,11 @@ func place(real: float, jolt_px := 0.0) -> void:
 	var near := (DISTANCE - half.x * sin(yaw) - half.y * sin(pitch)) / DISTANCE
 	var margin := tall * 0.02
 	var drift := Vector2(cos(_age * 0.9 + side), sin(_age * 1.3 + side)) * tall * 0.0025
+	# only the walking bob sways it: in third person the camera sits well off to one side,
+	# and following that would carry it off the screen
+	var sway := Vector2(clampf(cam.position.x * 0.3, -0.006, 0.006), clampf(cam.position.y * 0.3, -0.006, 0.006))
 	var x := side * (wide * 0.5 * near - margin - half.x * cos(yaw))
 	var y := tall * 0.5 * near - margin - half.y * cos(pitch)
-	position = Vector3(x + _lag.x * DISTANCE + cam.position.x * 0.3 + jolt.x + drift.x,
-		y + _lag.y * DISTANCE + cam.position.y * 0.3 + jolt.y + drift.y, -DISTANCE)
+	position = Vector3(x + _lag.x * DISTANCE + sway.x + jolt.x + drift.x,
+		y + _lag.y * DISTANCE + sway.y + jolt.y + drift.y, -DISTANCE)
 	_quad.scale = Vector3.ONE * height
