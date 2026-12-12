@@ -179,6 +179,16 @@ func _marks_mesh() -> ArrayMesh:
 	return mesh
 
 
+## Where the disc stands: `aside` is how far right of the middle, as a share of half the
+## screen's width, and `turn` swings it to face back towards whoever stands on the left.
+func stand(aside: float, turn: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var view := get_viewport().get_visible_rect().size
+	var half := DISTANCE * tan(deg_to_rad(cam.fov) * 0.5) * view.x / maxf(view.y, 1.0)
+	position = Vector3(aside * half, 0.0, -DISTANCE)
+	rotation.y = turn
+
+
 ## How big the disc must be to fill the screen the same on any window shape.
 func _fit() -> float:
 	var cam := get_viewport().get_camera_3d()

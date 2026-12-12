@@ -289,6 +289,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_explore_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--allytest"):
 		_ally_test.call_deferred()
+	elif OS.get_cmdline_user_args().has("--wheelshot"):
+		_wheel_shot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--heldtest"):
 		_held_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--bosstest"):
@@ -1980,6 +1982,68 @@ func _boss_test() -> void:
 	get_tree().quit(1 if fails > 0 else 0)
 
 
+## The Tab wheel pointed at Drink, from behind and through your own eyes.
+## Run: godot --path . -- --wheelshot
+func _wheel_shot() -> void:
+	var wait := func(n: int) -> void:
+		for f in n:
+			await get_tree().process_frame
+	await wait.call(40)
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	for a: StringName in [&"brew", &"healing", &"frost", &"enchant", &"mapping"]:
+		if Defs.items.has(a):
+			player.add_item(a, 2)
+	var was := player.third_person
+	for third: bool in [true, false]:
+		player.third_person = third
+		player._tp_blend = 1.0 if third else 0.0
+		await wait.call(20)
+		player.open_wheel()
+		await wait.call(60)
+		player.wheel_spell.content.call(&"point", Vector2.from_angle(RadialMenu.angle_of(2, 8)) * 410.0)
+		await wait.call(30)
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/wheel_%s.png" % ("third" if third else "first"))
+		player.wheel_spell.close()
+		await wait.call(30)
+	player.third_person = was
+	# and the water: stand on a dry cell that looks over the most of it
+	var best := Vector2i(-1, -1)
+	var wet := Vector2i.ZERO
+	var most := 0
+	for y in range(1, map.h - 1):
+		for x in range(1, map.w - 1):
+			var c := Vector2i(x, y)
+			if not map.walkable(c) or map.at(c) in [DungeonMap.T.WATER, DungeonMap.T.DEEP_WATER]:
+				continue
+			for d: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				var run := 0
+				for i in range(1, 7):
+					if map.at(c + d * i) in [DungeonMap.T.WATER, DungeonMap.T.DEEP_WATER]:
+						run += 1
+				if run > most:
+					most = run
+					best = c
+					wet = d
+	if most > 0:
+		for c in creatures.duplicate():
+			if c != player:
+				remove_creature(c)
+		player.lock = null
+		player.global_position = map.world_of(best) + Vector3(0, 0.2, 0)
+		player.rotation.y = atan2(-wet.x, -wet.y)
+		player.head.rotation.x = -0.35
+		player.third_person = false
+		player._tp_blend = 0.0
+		await wait.call(60)
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/water.png")
+		player.third_person = was
+	print("WHEELSHOT water cells=%d" % most)
+	print("WHEELSHOT done")
+	get_tree().quit()
+
+
 ## Ice and paralysis stop bodies dead (no clip plays, even when struck), ice turns them blue,
 ## thawing lets them go; a mimic springs into its creature. A picture too when there is a window.
 ## Run: godot --headless --path . -- --heldtest
@@ -2281,8 +2345,6 @@ func _populate() -> void:
 			Bus.lore_found.emit(&"fr_vat_03")
 		if depth >= 7 and LoreData.unlock_fragment(&"fr_eng_02"):
 			Bus.lore_found.emit(&"fr_eng_02")
-		if depth == 1 and bool((Profile.data.get("unlocks", {}) as Dictionary).get("chaplain_blessing", false)) and Run.xp_data.is_empty() and player.xp_sys:
-			player.xp_sys.award(120, &"blessing")
 	if not side_gear_done:
 		# a floor with no side room still pays out: gear in the first cavern after the start
 		for i in map.critical:

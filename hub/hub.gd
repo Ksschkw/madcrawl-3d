@@ -2,7 +2,7 @@ class_name HubRoom
 extends Node3D
 ## The Lucid Hub / Vat Room (docs/plan/08-story-hub-meta.md §4).
 ## Walkable 3D shelter with Mother Brass (Sunshards shop), The Archivist (Lore Archive),
-## Chaplain Wick (starting blessing), Nemesis Bounty Board, and the Stairwell into Depth 1.
+## Chaplain Wick, Nemesis Bounty Board, and the Stairwell into Depth 1.
 
 var panel: Control
 var _selected_npc: StringName = &"mother"

@@ -96,8 +96,10 @@ var _body_r: Node3D             ## things held in the body's hands
 var _body_l: Node3D
 const TP_OFFSET := Vector3(0.85, 0.5, 3.3)
 const TP_LETTERING := 1.6     ## world text is this much bigger seen from behind
-const TP_WHEEL := Vector3(0.55, 0.85, 0.72)   ## TP_OFFSET's share while the wheel is up
-const GHOST_ALPHA := 0.15                     ## how much of you shows over the wheel
+const TP_WHEEL := Vector3(0.9, 0.3, 0.48)     ## TP_OFFSET's share while the wheel is up: over the shoulder
+const WHEEL_ASIDE := 0.34                     ## the wheel stands this far right, ahead of you
+const WHEEL_TURN := -0.34                     ## and turns a little to face you
+const GHOST_ALPHA := 0.85                     ## how much of you shows over the wheel
 ## the hands rig sits a little up and in, so the fists closed round the handles are on screen
 const HANDS_REST := Vector3(-0.03, 0.15, 0.03)
 var _tp_seen_swing := 0
@@ -450,18 +452,25 @@ func _ghost_body(on: bool) -> void:
 		_ghosts.clear()
 		return
 	for mi: MeshInstance3D in _body.find_children("*", "MeshInstance3D", true, false):
-		if not mi.is_visible_in_tree() or mi.mesh == null:
-			continue
+		if not mi.is_visible_in_tree() or mi.mesh == null or mi.mesh is QuadMesh:
+			continue                  # flames and glows are cards: a copy would be a grey square
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://shaders/ghost.gdshader")
 		mat.render_priority = 120
 		mat.set_shader_parameter(&"alpha", GHOST_ALPHA)
 		var was: Material = mi.material_override if mi.material_override else mi.get_active_material(0)
 		if was is ShaderMaterial:
-			for name: StringName in [&"albedo", &"tint"]:
-				var v: Variant = (was as ShaderMaterial).get_shader_parameter(name)
+			var from := was as ShaderMaterial
+			# what each of the body's shaders calls a thing -> what the ghost calls it
+			for pair: Array in [[&"albedo", &"albedo"], [&"albedo_map", &"albedo"], [&"tint", &"tint"],
+					[&"base_color", &"tint"], [&"color", &"tint"], [&"mask_map", &"mask_map"],
+					[&"use_mask", &"use_mask"], [&"whole_zone", &"whole_zone"], [&"skin_tint", &"skin_tint"],
+					[&"hair_tint", &"hair_tint"], [&"cloth_tint", &"cloth_tint"], [&"zone_light", &"zone_light"]]:
+				var v: Variant = from.get_shader_parameter(pair[0])
 				if v != null:
-					mat.set_shader_parameter(name, v)
+					mat.set_shader_parameter(pair[1], v)
+			if from.shader == Look.TOON_VC:
+				mat.set_shader_parameter(&"vertex_colours", true)
 		elif was is BaseMaterial3D:
 			mat.set_shader_parameter(&"tint", (was as BaseMaterial3D).albedo_color)
 			if (was as BaseMaterial3D).albedo_texture:
@@ -924,6 +933,8 @@ func open_pack() -> void:
 
 func open_wheel() -> void:
 	if hp > 0.0 and not SpellCircle.any_open():
+		# seen from behind, it stands ahead of you to one side; through your own eyes, dead centre
+		wheel_spell.stand(WHEEL_ASIDE if third_person else 0.0, WHEEL_TURN if third_person else 0.0)
 		wheel_spell.open()
 
 

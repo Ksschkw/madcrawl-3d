@@ -10,8 +10,8 @@ extends Control
 signal wants_close
 
 const OUTER := [
-	["Quick 1", &"quick0", &"unknown"], ["Quick 2", &"quick1", &"unknown"], ["Potions", &"potions", &"potion"],
-	["Food", &"food", &"food"], ["Actions", &"actions", &"eye"], ["Scrolls", &"scrolls", &"scroll"],
+	["Quick 1", &"quick0", &"unknown"], ["Quick 2", &"quick1", &"unknown"], ["Drink", &"potions", &"potion"],
+	["Food", &"food", &"food"], ["Actions", &"actions", &"eye"], ["Read", &"scrolls", &"scroll"],
 	["Wands", &"wands", &"wand"], ["Throw", &"throw", &"throwable"],
 ]
 const DEAD := 72.0          ## the middle: nothing chosen
@@ -86,9 +86,14 @@ func entries_of(kind: StringName) -> Array:
 				var s := player.pack.find(id) if id != &"" else null
 				if s and player.primary_use(s) != &"":
 					out.append(_entry(s, player.primary_use(s)))
-		&"potions", &"scrolls", &"wands", &"food":
-			var cats: Array = {&"potions": [&"potion"], &"scrolls": [&"scroll"], &"wands": [&"wand"],
-				&"food": [&"food", &"seed"]}[kind]
+		&"potions", &"scrolls":
+			# everything you can drink, and everything you can read
+			var verb: StringName = &"drink" if kind == &"potions" else &"read"
+			for s in player.pack.stacks:
+				if player.primary_use(s) == verb:
+					out.append(_entry(s, verb))
+		&"wands", &"food":
+			var cats: Array = {&"wands": [&"wand"], &"food": [&"food", &"seed"]}[kind]
 			for s in player.pack.stacks:
 				if s.def().cat in cats and player.primary_use(s) != &"":
 					out.append(_entry(s, player.primary_use(s)))

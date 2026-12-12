@@ -547,7 +547,7 @@ func setup(w: Node) -> void:
 	_explore_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_explore_banner.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_explore_banner.offset_bottom = -92
-	_explore_lbl = GameTheme.label("AUTO-EXPLORING (2.2x)  —  Press [X] or [Esc] to stop", &"Bold")
+	_explore_lbl = GameTheme.label("AUTO-EXPLORING (%sx)  —  Press [X] or [Esc] to stop" % AutoExplore.SPEED, &"Bold")
 	_explore_lbl.add_theme_color_override(&"font_color", Color(GameTheme.TORCH, 0.92))
 	_explore_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_explore_banner.add_child(_explore_lbl)
@@ -990,7 +990,7 @@ func _process(delta: float) -> void:
 			_explore_banner.visible = walking and not SpellCircle.showing() and p.hp > 0.0
 			if _explore_banner.visible:
 				if _explore_lbl:
-					var want_txt := "HEADING TO STAIRS (2.2x)  —  Press [X] or [Esc] to stop" if p.auto_explore.going_to_stairs else "AUTO-EXPLORING (2.2x)  —  Press [X] or [Esc] to stop"
+					var want_txt := ("HEADING TO STAIRS" if p.auto_explore.going_to_stairs else "AUTO-EXPLORING") + " (%sx)  —  Press [X] or [Esc] to stop" % AutoExplore.SPEED
 					if _explore_lbl.text != want_txt:
 						_explore_lbl.text = want_txt
 				_explore_banner.modulate.a = 0.72 + 0.16 * sin(Time.get_ticks_msec() * 0.005)

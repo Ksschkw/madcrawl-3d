@@ -1,8 +1,11 @@
 shader_type spatial;
-// Dark still water: almost black, with moving glints where torchlight hits ripples.
-render_mode blend_mix, specular_schlick_ggx, cull_back, depth_draw_opaque;
+// Cave water: blue, with slow ripples and pale glints. It draws its own light, so it looks the
+// same whether the lamps are worked out per pixel or per vertex (the web build's setting).
+render_mode unshaded, blend_mix, cull_back, depth_draw_opaque;
 
-uniform vec3 deep : source_color = vec3(0.02, 0.05, 0.06);
+uniform vec3 deep : source_color = vec3(0.03, 0.13, 0.29);
+uniform vec3 shallow : source_color = vec3(0.07, 0.31, 0.50);
+uniform vec3 glint : source_color = vec3(0.52, 0.76, 0.92);
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -20,11 +23,10 @@ void fragment() {
 	vec2 p = wpos.xz * 1.6;
 	float a = vnoise(p + vec2(TIME * 0.3, TIME * 0.2));
 	float b = vnoise(p * 1.7 - vec2(TIME * 0.25, -TIME * 0.15));
-	vec3 n = normalize(vec3((a - 0.5) * 0.5, 1.0, (b - 0.5) * 0.5));
-	NORMAL = (VIEW_MATRIX * vec4(n, 0.0)).xyz;
-	ALBEDO = deep;
-	ROUGHNESS = 0.08;
-	METALLIC = 0.0;
-	SPECULAR = 0.9;
-	ALPHA = 0.88;
+	vec3 c = mix(deep, shallow, smoothstep(0.3, 0.75, a * 0.6 + b * 0.4));
+	// bright threads where the two sets of ripples cross
+	c = mix(c, glint, smoothstep(0.05, 0.0, abs(a - b)) * 0.5);
+	// far water sinks into the dark of the cave
+	ALBEDO = c * mix(1.0, 0.4, smoothstep(5.0, 18.0, length(VERTEX)));
+	ALPHA = 0.87;
 }

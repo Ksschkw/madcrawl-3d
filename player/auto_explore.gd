@@ -6,7 +6,7 @@ extends Node
 ## hurt, or when a menu opens.
 
 var player: Player
-const SPEED := 2.2         ## how fast the world goes while exploring
+const SPEED := 1.8         ## how fast the world goes while exploring
 const RUN := 1.55          ## and you run, as when sprinting
 
 var active := false

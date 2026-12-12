@@ -52,7 +52,6 @@ const META_UNLOCKS := {
 	&"kit_packrat": {"name": "Kit: The Pack Rat", "cost": 8, "note": "+3 pack slots, a small key, fists only."},
 	&"archivist_notes": {"name": "Archivist's Notes", "cost": 5, "note": "Unknown potions hint 'either X or Y'."},
 	&"seed_pouch": {"name": "Seed Pouch", "cost": 3, "note": "More seeds appear in the dungeon bags."},
-	&"chaplain_blessing": {"name": "Chaplain's Blessing", "cost": 6, "note": "Choose a weak boon on floor 1."},
 	&"decay_ladder": {"name": "The Decay Ladder", "cost": 0, "note": "Unlocked after first win: extra risk for Sunshards."},
 }
 
