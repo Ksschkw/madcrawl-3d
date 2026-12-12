@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--logshot"):
+		_logshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--runetest"):
 		_runetest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--gastest"):
@@ -711,6 +713,31 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --path . -- --logshot   (the log filling up, opened, and the floor line retiring)
+func _logshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+	await wait.call(1.0)
+	for line: String in ["You drink the brew.", "The goblin is on fire.", "Got a key", "You get the feel of it: +2 Soldier's Sword"]:
+		player.said.emit(line)
+		await wait.call(0.35)
+	await wait.call(0.3)
+	_save_shot("user://shots/log_top.png")
+	hud._toggle_log()
+	await wait.call(0.8)
+	_save_shot("user://shots/log_full.png")
+	var froze := get_tree().paused
+	hud._toggle_log()
+	await wait.call(0.5)
+	var thawed := not get_tree().paused
+	await wait.call(16.0)
+	_save_shot("user://shots/log_later.png")
+	print("LOGSHOT froze=%s thawed=%s %s" % [froze, thawed, "ok" if froze and thawed else "FAILED"])
 	get_tree().quit()
 
 

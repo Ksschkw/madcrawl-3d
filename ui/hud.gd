@@ -133,6 +133,15 @@ class ObjectiveBanner extends PanelContainer:
 		row.add_child(_label)
 		visible = false
 
+	func small(yes: bool) -> void:
+		var want := 16 if yes else 21
+		if _label.get_theme_font_size(&"font_size") != want:
+			_label.add_theme_font_size_override(&"font_size", want)
+			reset_size.call_deferred()
+
+	func text_now() -> String:
+		return _label.text
+
 	func set_text(text: String) -> void:
 		if text == "":
 			visible = false
@@ -444,7 +453,14 @@ var _title: BigWord
 var _shout: BigWord
 var _toasts: VBoxContainer
 var _log_box: VBoxContainer
+const LOG_FLOOR := 162.0                        ## the newest line's bottom edge
+const LOG_DIM: Array[float] = [1.0, 0.72, 0.48, 0.28]
 var _log: Array[String] = []
+var _log_tab: Button
+var _full_scroll: ScrollContainer
+var _log_paused := false
+var _objective_seen := ""
+var _objective_t := 0.0
 var _full_log: InkPanel
 var _full_list: VBoxContainer
 var _controls: InkPanel
@@ -484,9 +500,6 @@ func setup(w: Node) -> void:
 	root.add_child(_cross)
 
 	_objective_banner = ObjectiveBanner.new()
-	_objective_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_objective_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_objective_banner.offset_top = 12
 	root.add_child(_objective_banner)
 	_objective = _objective_banner._label
 
@@ -494,7 +507,7 @@ func setup(w: Node) -> void:
 	_hint = InkPanel.new()
 	_hint.set_badge(&"eye", GameTheme.TORCH)
 	_ignore(_hint)
-	_top_centre(_hint, 68)
+	_top_centre(_hint, 192)
 	root.add_child(_hint)
 	_hint_text = GameTheme.label("", &"Body24", true)
 	_hint_text.custom_minimum_size = Vector2(540, 0)
@@ -520,13 +533,29 @@ func setup(w: Node) -> void:
 	_ignore(_toasts)
 	root.add_child(_toasts)
 
+	# what just happened, along the top: the newest lowest and brightest, older ones pushed up
 	_log_box = VBoxContainer.new()
-	_log_box.add_theme_constant_override(&"separation", 5)
+	_log_box.add_theme_constant_override(&"separation", 4)
 	_log_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_log_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_log_box.offset_top = 60
+	_log_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_log_box.offset_top = LOG_FLOOR
+	_log_box.offset_bottom = LOG_FLOOR
 	_ignore(_log_box)
 	root.add_child(_log_box)
+	_log_tab = Button.new()
+	_log_tab.flat = true
+	_log_tab.text = "▾ log"
+	_log_tab.focus_mode = Control.FOCUS_NONE
+	_log_tab.add_theme_font_override(&"font", GameTheme.body(800))
+	_log_tab.add_theme_font_size_override(&"font_size", 14)
+	_log_tab.add_theme_color_override(&"font_color", Color(GameTheme.PAPER, 0.55))
+	_log_tab.add_theme_color_override(&"font_outline_color", GameTheme.INK)
+	_log_tab.add_theme_constant_override(&"outline_size", 5)
+	_top_centre(_log_tab, LOG_FLOOR + 2)
+	_log_tab.pressed.connect(_toggle_log)
+	_log_tab.visible = false
+	root.add_child(_log_tab)
 
 	_explore_banner = PanelContainer.new()
 	var eb_sb := StyleBoxFlat.new()
@@ -570,14 +599,20 @@ func setup(w: Node) -> void:
 		words.add_child(l)
 	_banner.visible = false
 
-	_full_log = _centre_panel(820)
+	_full_log = _centre_panel(760)
+	_top_centre(_full_log, 26)
+	_full_log.grow_vertical = Control.GROW_DIRECTION_END
+	_full_log.offset_bottom = 26
 	_full_log.set_badge(&"scroll", GameTheme.TORCH)
+	_full_log.mouse_filter = Control.MOUSE_FILTER_STOP
+	_full_log.gui_input.connect(_on_log_click)
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override(&"separation", 12)
 	_full_log.add_child(lines)
 	lines.add_child(GameTheme.label("WHAT HAPPENED", &"Title40"))
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 480)
+	scroll.custom_minimum_size = Vector2(0, 460)
+	_full_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	lines.add_child(scroll)
 	_full_list = VBoxContainer.new()
@@ -733,20 +768,19 @@ func _note(text: String) -> void:
 	var accent := GameTheme.BLOOD if (text.ends_with("!") and text == text.to_upper()) else GameTheme.TORCH
 	var strip := CaptionStrip.new(text, accent)
 	strip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	strip.gui_input.connect(_on_log_click)
+	strip.set_meta(&"born", Time.get_ticks_msec())
+	# the ones already up are shoved a line higher, and slide there
+	for old: Control in _log_box.get_children():
+		old.offset_transform_position.y += 36.0
 	_log_box.add_child(strip)
 	strip.modulate.a = 0.0
-	strip.offset_transform_position = Vector2(0, -18)
-	var tw := strip.create_tween().set_ignore_time_scale(true)
-	tw.set_parallel()
-	tw.tween_property(strip, ^"modulate:a", 1.0, 0.14)
-	tw.tween_property(strip, ^"offset_transform_position", Vector2.ZERO, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.chain().tween_interval(6.0)
-	tw.tween_property(strip, ^"modulate:a", 0.0, 0.8)
-	tw.tween_callback(strip.queue_free)
-	var live := _log_box.get_children().filter(func(c: Node) -> bool: return not c.is_queued_for_deletion())
-	for i in live.size() - 3:
-		_log_box.remove_child(live[i])
-		live[i].queue_free()
+	strip.offset_transform_position = Vector2(0, 16)
+	while _log_box.get_child_count() > LOG_DIM.size():
+		var first := _log_box.get_child(0)
+		_log_box.remove_child(first)
+		first.queue_free()
 
 
 func _on_item_picked(id: StringName) -> void:
@@ -805,20 +839,68 @@ func bench_result(line: String) -> void:
 	_bench_label.position = Vector2(40, 390)
 
 
+## Slides the top lines into place and dims them by age; they leave after a while.
+func _age_log(real: float) -> void:
+	var now := Time.get_ticks_msec()
+	var count := _log_box.get_child_count()
+	for i in count:
+		var strip := _log_box.get_child(i) as Control
+		var age := count - 1 - i
+		var old := (now - int(strip.get_meta(&"born", now))) / 1000.0
+		var alpha: float = LOG_DIM[mini(age, LOG_DIM.size() - 1)] * (1.0 - clampf((old - 8.0) / 1.0, 0.0, 1.0))
+		strip.modulate.a = move_toward(strip.modulate.a, alpha, real * 6.0)
+		strip.offset_transform_position.y = move_toward(strip.offset_transform_position.y, 0.0, real * 260.0)
+		if old > 9.0:
+			strip.queue_free()
+	_log_box.visible = not _full_log.visible
+	_log_tab.visible = not _log.is_empty() and not _full_log.visible and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+
+
+## The floor line announces itself under the log, then settles in the bottom left.
+func _place_objective(real: float) -> void:
+	var banner := _objective_banner
+	if not banner.visible:
+		return
+	if banner.text_now() != _objective_seen:
+		_objective_seen = banner.text_now()
+		_objective_t = 4.5
+		banner.small(false)
+		banner.position = Vector2((root.size.x - banner.size.x) * 0.5, LOG_FLOOR + 24.0)
+	_objective_t -= real
+	if _objective_t > 0.0:
+		banner.position.x = (root.size.x - banner.size.x) * 0.5
+		return
+	banner.small(true)
+	var floor_y := root.size.y - 30.0 - banner.size.y
+	if _controls.modulate.a > 0.05:
+		floor_y = _controls.position.y - banner.size.y - 6.0
+	banner.position = banner.position.lerp(Vector2(18.0, floor_y), 1.0 - exp(-real * 7.0))
+
+
+func _on_log_click(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_toggle_log()
+		get_viewport().set_input_as_handled()
+
+
 func _toggle_log() -> void:
 	if _full_log.visible and _full_log.modulate.a > 0.5:
 		_full_log.pop_out()
+		if _log_paused:
+			_log_paused = false
+			get_tree().paused = false
 		Clock.clear(&"log", 0.2)
 		return
 	for c in _full_list.get_children():
 		c.queue_free()
 	var row_i := 0
-	for i in range(_log.size() - 1, -1, -1):
+	for i in _log.size():
 		var row_panel := PanelContainer.new()
 		_ignore(row_panel)
 		row_panel.theme_type_variation = &"Inner"
 		row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row_panel.modulate = Color(1.0, 0.96, 0.88) if row_i == 0 else Color(0.95, 0.92, 0.85, 0.92 if row_i % 2 == 0 else 0.78)
+		# oldest at the top and faintest, newest at the bottom and solid
+		row_panel.modulate = Color(1.0, 0.96, 0.88, clampf(1.0 - (_log.size() - 1 - i) * 0.07, 0.42, 1.0))
 		var hbox := HBoxContainer.new()
 		hbox.add_theme_constant_override(&"separation", 10)
 		_ignore(hbox)
@@ -835,7 +917,15 @@ func _toggle_log() -> void:
 		_full_list.add_child(row_panel)
 		row_i += 1
 	_full_log.pop_in()
-	Clock.want(&"log", 0.05, 0.3)
+	Clock.want(&"log", 0.02, 0.3)
+	var tw := create_tween().set_ignore_time_scale(true)
+	tw.tween_interval(0.05)
+	tw.tween_callback(func() -> void: _full_scroll.scroll_vertical = 100000)
+	tw.tween_interval(0.25)
+	tw.tween_callback(func() -> void:
+		if _full_log.visible and not get_tree().paused:
+			_log_paused = true
+			get_tree().paused = true)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -887,6 +977,8 @@ func _process(delta: float) -> void:
 		_make_map()
 	var p: Player = world.player
 	var real := delta / maxf(Engine.time_scale, 0.01)
+	_age_log(real)
+	_place_objective(real)
 	if _explore_btn and p.auto_explore:
 		var walking := p.auto_explore.active
 		var label := "Stop (X)" if walking else "Explore (X)"
