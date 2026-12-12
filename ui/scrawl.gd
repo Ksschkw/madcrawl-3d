@@ -49,6 +49,10 @@ const GLYPHS := {
 }
 const SPACE := 0.36
 const GAP := 0.13
+const FEATHER := 0.6     ## half the width of the soft edge, in pixels
+const CAP_STEPS := 6
+
+static var _cache := {}
 
 
 ## How wide `text` comes out at this letter height.
@@ -61,9 +65,40 @@ static func width(text: String, height: float) -> float:
 
 
 ## Writes `text` centred on `centre`. `frame` picks one of the redrawings; `lively` is how much
-## the letters differ in size and footing.
+## the letters differ in size and footing. Each line of writing is built into one mesh the first
+## time and kept: drawn stroke by stroke every frame it cost more than the whole 3D picture.
 static func draw(on: CanvasItem, text: String, centre: Vector2, height: float, col: Color, frame := 0, pen := 0.085, lively := 1.0) -> void:
-	var x := centre.x - width(text, height) * 0.5
+	var key := "%s|%.1f|%d|%.3f|%.2f" % [text, height, frame, pen, lively]
+	var made: Array = _cache.get(key, [])
+	if made.is_empty():
+		if _cache.size() > 500:
+			_cache.clear()
+		made = _build(text, height, frame, pen, lively)
+		_cache[key] = made
+	var points: PackedVector2Array = made[0]
+	if points.is_empty():
+		return
+	var tints: Dictionary = made[4]
+	var colours: PackedColorArray = tints.get(col, PackedColorArray())
+	if colours.is_empty():
+		# the black under-stroke comes first in the mesh, the letters after it
+		var black: PackedFloat32Array = made[2]
+		var fill: PackedFloat32Array = made[3]
+		colours.resize(points.size())
+		for i in black.size():
+			colours[i] = Color(0, 0, 0, 0.85 * col.a * black[i])
+		for i in fill.size():
+			colours[black.size() + i] = Color(col, col.a * fill[i])
+		if tints.size() > 8:
+			tints.clear()
+		tints[col] = colours
+	RenderingServer.canvas_item_add_triangle_array(on.get_canvas_item(), made[1], Transform2D(0.0, centre) * points, colours)
+
+
+## [points around the origin, triangle indices, alpha of each black point, alpha of each letter
+## point, colour arrays already made]
+static func _build(text: String, height: float, frame: int, pen: float, lively: float) -> Array:
+	var x := -width(text, height) * 0.5
 	var thick := maxf(1.5, height * pen)
 	var lines: Array[PackedVector2Array] = []
 	for i in text.length():
@@ -73,7 +108,7 @@ static func draw(on: CanvasItem, text: String, centre: Vector2, height: float, c
 			x += SPACE * height
 			continue
 		var size := height * (1.0 + _noise(i, 0, 7) * 0.09 * lively)
-		var foot := centre.y + height * 0.5 + _noise(i, 1, 7) * 0.06 * height * lively
+		var foot := height * 0.5 + _noise(i, 1, 7) * 0.06 * height * lively
 		for s in range(1, g.size()):
 			var stroke: Array = g[s]
 			var pts := PackedVector2Array()
@@ -88,17 +123,58 @@ static func draw(on: CanvasItem, text: String, centre: Vector2, height: float, c
 				pts.append(p)
 			lines.append(pts)
 		x += (float(g[0]) + GAP) * height
+	var points := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var black := PackedFloat32Array()
+	var fill := PackedFloat32Array()
 	# all the black first, so no letter's edge cuts into its neighbour
 	for pts in lines:
-		_stroke(on, pts, Color(0, 0, 0, 0.85 * col.a), thick * 2.4)
+		_stroke(points, indices, black, pts, thick * 1.2)
 	for pts in lines:
-		_stroke(on, pts, col, thick)
+		_stroke(points, indices, fill, pts, thick * 0.5)
+	return [points, indices, black, fill, {}]
 
 
-static func _stroke(on: CanvasItem, pts: PackedVector2Array, col: Color, thick: float) -> void:
-	on.draw_polyline(pts, col, thick, true)
-	on.draw_circle(pts[0], thick * 0.5, col, true, -1.0, true)
-	on.draw_circle(pts[pts.size() - 1], thick * 0.5, col, true, -1.0, true)
+## One pen stroke of half-width `half`: a band with a soft one-pixel edge and round ends.
+static func _stroke(points: PackedVector2Array, indices: PackedInt32Array, alpha: PackedFloat32Array, pts: PackedVector2Array, half: float) -> void:
+	var n := pts.size()
+	var first := points.size()
+	for k in n:
+		var into := (pts[k] - pts[maxi(k - 1, 0)]).normalized().orthogonal()
+		var away := (pts[mini(k + 1, n - 1)] - pts[k]).normalized().orthogonal()
+		if k == 0:
+			into = away
+		elif k == n - 1:
+			away = into
+		var mid := (into + away).normalized()
+		if mid == Vector2.ZERO:
+			mid = into
+		var reach := 1.0 / maxf(mid.dot(into), 0.5)
+		for off: Array in [[half + FEATHER, 0.0], [half - FEATHER, 1.0], [-half + FEATHER, 1.0], [-half - FEATHER, 0.0]]:
+			points.append(pts[k] + mid * float(off[0]) * reach)
+			alpha.append(off[1])
+	for k in n - 1:
+		for lane in 3:
+			var a := first + k * 4 + lane
+			indices.append_array(PackedInt32Array([a, a + 1, a + 4, a + 1, a + 5, a + 4]))
+	_cap(points, indices, alpha, pts[0], (pts[0] - pts[1]).angle(), half)
+	_cap(points, indices, alpha, pts[n - 1], (pts[n - 1] - pts[n - 2]).angle(), half)
+
+
+## The half circle where the pen touched down or lifted, facing `towards`.
+static func _cap(points: PackedVector2Array, indices: PackedInt32Array, alpha: PackedFloat32Array, at: Vector2, towards: float, half: float) -> void:
+	var centre := points.size()
+	points.append(at)
+	alpha.append(1.0)
+	for i in CAP_STEPS + 1:
+		var dir := Vector2.from_angle(towards - PI * 0.5 + PI * i / CAP_STEPS)
+		points.append(at + dir * (half - FEATHER))
+		alpha.append(1.0)
+		points.append(at + dir * (half + FEATHER))
+		alpha.append(0.0)
+	for i in CAP_STEPS:
+		var a := centre + 1 + i * 2
+		indices.append_array(PackedInt32Array([centre, a, a + 2, a, a + 1, a + 2, a + 1, a + 3, a + 2]))
 
 
 static func _noise(a: int, b: int, c: int) -> float:

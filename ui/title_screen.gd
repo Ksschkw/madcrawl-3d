@@ -93,6 +93,12 @@ func _ready() -> void:
 	DisplayServer.window_set_title("Madcrawl")
 
 
+## However the title goes away (play, new run, test lab), the world is drawn again. The flag
+## lives on the root window, so it would outlast a scene reload.
+func _exit_tree() -> void:
+	get_viewport().disable_3d = false
+
+
 ## The floor is being dug behind the picture: how far it has got.
 func progress(f: float, what: String) -> void:
 	_progress = f

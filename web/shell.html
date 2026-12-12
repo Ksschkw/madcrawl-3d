@@ -105,12 +105,13 @@ const engine = new Engine(GODOT_CONFIG);
 		'Ogres are hard to kick. You will try anyway.',
 	];
 	let tip = 0;
-	setInterval(() => { document.getElementById('tip').textContent = tips[++tip % tips.length]; }, 4500);
+	const turning = setInterval(() => { document.getElementById('tip').textContent = tips[++tip % tips.length]; }, 4500);
 
 	let done = false;
 	function hide() {
 		if (done) return;
 		done = true;
+		clearInterval(turning);
 		overlay.classList.add('gone');
 		setTimeout(() => overlay.remove(), 600);
 	}

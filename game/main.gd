@@ -70,6 +70,8 @@ func _ready() -> void:
 		get_viewport().disable_3d = false
 		for i in 3:
 			await get_tree().process_frame
+		# the floor is hidden behind the picture: stop drawing it until PLAY
+		get_viewport().disable_3d = true
 		title.ready_to_play()
 		if shots:
 			_titleshot(title)
