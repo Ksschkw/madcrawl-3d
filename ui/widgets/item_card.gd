@@ -110,7 +110,7 @@ static func _numbers(def: Dictionary, cat: StringName, other: Dictionary) -> Arr
 		&"weapon":
 			var o := other if other.get("cat") == &"weapon" else {}
 			out.append(["damage", "%.1f" % def.dmg, _vs(def, o, "dmg")])
-			out.append(["hits a second", "%.1f" % (1.0 / float(def.cd)), -_vs(def, o, "cd")])
+			out.append(["speed", "%.1f" % (1.0 / float(def.cd)), -_vs(def, o, "cd")])
 			out.append(["reach", "%.1f m" % def.reach, _vs(def, o, "reach")])
 			out.append(["strength needed", "%d" % def.str, -_vs(def, o, "str")])
 		&"armour":
