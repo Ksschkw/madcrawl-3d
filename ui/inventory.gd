@@ -80,7 +80,7 @@ func _ready() -> void:
 		_equipped[spec[0]] = s
 	var quick := HBoxContainer.new()
 	left.add_child(quick)
-	var quick_label := GameTheme.label("QUICK", &"Bold")
+	var quick_label := GameTheme.label("KEYS", &"Bold")
 	quick_label.custom_minimum_size = Vector2(90, 0)
 	quick.add_child(quick_label)
 	for i in 4:
@@ -112,7 +112,7 @@ func _ready() -> void:
 	var q_bar := HBoxContainer.new()
 	q_bar.add_theme_constant_override(&"separation", 8)
 	right_col.add_child(q_bar)
-	q_bar.add_child(GameTheme.label("HOTBAR:", &"Bold"))
+	q_bar.add_child(GameTheme.label("PUT ON KEY", &"Bold"))
 	for qi in 4:
 		var qb := Button.new()
 		qb.text = "[%d]" % (qi + 1)

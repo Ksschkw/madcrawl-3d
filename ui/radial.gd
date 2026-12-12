@@ -191,6 +191,9 @@ func _say() -> void:
 		_card_icon.modulate = e.color
 		_card_name.text = e.name
 		_card_note.text = e.note
+		if e.has("id") and StringName(e.id) != &"":
+			var on := player.quick.find(StringName(e.id))
+			_card_note.text = "%s\n%s" % [e.note, "On key %d. Press 1-4 to move it." % (on + 1) if on >= 0 else "Press 1-4 to put it on a key."]
 
 
 ## Does the chosen thing and closes. With nothing chosen it just closes.
@@ -231,7 +234,7 @@ func raw_input(event: InputEvent) -> bool:
 			if cur.has("id") and StringName(cur.id) != &"":
 				player.bind_quick(slot, StringName(cur.id))
 				Sfx.play(&"ui_pick", -4.0, 1.35)
-				_card_note.text = "Assigned Quick %d! (release or keep picking)" % (slot + 1)
+				_card_note.text = "Now on key %d. Let go to use it." % (slot + 1)
 				queue_redraw()
 				return true
 		# walking keys go on to the world
@@ -297,6 +300,7 @@ func _draw() -> void:
 	for i in _entries.size():
 		var e: Dictionary = _entries[i]
 		var at := c + Vector2.from_angle(angle_of(i, _entries.size())) * R_ITEM
+		var key_on := player.quick.find(StringName(e.get("id", &""))) if StringName(e.get("id", &"")) != &"" else -1
 		var hot := i == item
 		var r := 64.0 if hot else 54.0
 		draw_circle(at, r, Color(GameTheme.TORCH, 0.35) if hot else Color(1, 1, 1, 0.08))
@@ -307,6 +311,11 @@ func _draw() -> void:
 			var f := GameTheme.body(800)
 			draw_string_outline(f, at + Vector2(r * 0.28, r * 0.72), "x%d" % e.count, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, 8, Color.BLACK)
 			draw_string(f, at + Vector2(r * 0.28, r * 0.72), "x%d" % e.count, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, GameTheme.RUNE)
+		if key_on >= 0:
+			var badge := at + Vector2(-44.0, -44.0)
+			draw_circle(badge, 19.0, GameTheme.INK, true, -1.0, true)
+			draw_arc(badge, 19.0, 0, TAU, 24, GameTheme.TORCH, 3.0, true)
+			draw_string(GameTheme.TITLE, badge + Vector2(-19.0, 10.0), str(key_on + 1), HORIZONTAL_ALIGNMENT_CENTER, 38.0, 28, GameTheme.PAPER)
 		if e.has("id"):
 			var qidx := player.quick.find(e.id)
 			if qidx >= 0:

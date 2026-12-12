@@ -916,19 +916,22 @@ func drop_stack(uid: int) -> void:
 
 
 func bind_quick(i: int, id: StringName) -> void:
-	# one slot per thing
+	# one key per thing: if it was on another, the two swap
+	var had := quick[i]
 	for k in quick.size():
-		if quick[k] == id:
-			quick[k] = &""
+		if quick[k] == id and k != i:
+			quick[k] = had
 	quick[i] = id
 	Sfx.play(&"ui_pick")
+	var thing: String = SkillData.ALL[id].name if SkillData.ALL.has(id) else Run.display_name(pack.find(id))
+	said.emit("%s is now on key %d" % [thing, i + 1])
 
 
 ## Keys 1-4: wear it, drink it, throw it, or trigger a bound active skill.
 func use_quick(i: int) -> void:
 	var id := quick[i]
 	if id == &"":
-		said.emit("nothing on that key")
+		said.emit("Key %d is empty. Hold Tab, point at something and press %d." % [i + 1, i + 1])
 		return
 	if SkillData.ALL.has(id):
 		if xp_sys and xp_sys.activate_skill(id, self, world):

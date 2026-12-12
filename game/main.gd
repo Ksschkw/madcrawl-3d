@@ -2198,6 +2198,11 @@ func _wheel_shot() -> void:
 		await wait.call(30)
 		await RenderingServer.frame_post_draw
 		_save_shot("user://shots/wheel_%s.png" % ("third" if third else "first"))
+		var wheel: RadialMenu = player.wheel_spell.content
+		wheel.point(Vector2.from_angle(RadialMenu.angle_of(0, wheel._entries.size())) * RadialMenu.R_ITEM)
+		await wait.call(20)
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/wheel_item.png")
 		player.wheel_spell.close()
 		await wait.call(30)
 	player.third_person = was

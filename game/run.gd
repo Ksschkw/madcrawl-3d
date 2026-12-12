@@ -87,20 +87,20 @@ func _starting_kit() -> void:
 			weap = pack.add(ItemStack.make(&"axe"))
 			arm = pack.add(ItemStack.make(&"leather"))
 			pack.add(ItemStack.make(&"strength"))
-			quick = [&"strength", &"brew", &"", &""]
+			quick = [&"brew", &"strength", &"", &""]
 		"kit_sneak":
 			weap = pack.add(ItemStack.make(&"dagger"))
 			arm = pack.add(ItemStack.make(&"rags"))
 			pack.add(ItemStack.make(&"darkness"))
 			pack.add(ItemStack.make(&"stealth"))
-			quick = [&"darkness", &"brew", &"", &""]
+			quick = [&"brew", &"darkness", &"", &""]
 		"kit_wizard":
 			weap = pack.add(ItemStack.make(&"club"))
 			arm = pack.add(ItemStack.make(&"rags"))
 			pack.add(ItemStack.make(&"firebolt"))
 			pack.add(ItemStack.make(&"haste"))
 			pack.add(ItemStack.make(&"frost"))
-			quick = [&"firebolt", &"brew", &"", &""]
+			quick = [&"brew", &"firebolt", &"", &""]
 		"kit_gardener":
 			weap = pack.add(ItemStack.make(&"club"))
 			arm = pack.add(ItemStack.make(&"rags"))
@@ -108,7 +108,7 @@ func _starting_kit() -> void:
 			pack.add(ItemStack.make(&"seed_flamesprout"))
 			pack.add(ItemStack.make(&"seed_watersprout"))
 			pack.add(ItemStack.make(&"vegetation"))
-			quick = [&"vegetation", &"seed_bloodwort", &"", &""]
+			quick = [&"brew", &"vegetation", &"seed_bloodwort", &""]
 		"kit_packrat":
 			strength = 7
 			keys = 1
