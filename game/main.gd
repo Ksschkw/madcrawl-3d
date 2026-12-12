@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--levelshot"):
+		_levelshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--pauseshot"):
 		_pauseshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--logshot"):
@@ -715,6 +717,36 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --path . -- --levelshot   (two levels gained at once: pick, pick again, closed)
+func _levelshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+	await wait.call(1.5)
+	var xs: XpSystem = player.xp_sys
+	xs.points = 2
+	var opened := LevelUpCard.show_for(player)
+	var card: LevelUpCard = null
+	for c in get_children():
+		if c is LevelUpCard:
+			card = c
+	await wait.call(1.0)
+	_save_shot("user://shots/level_up.png")
+	var shown: int = card._choices.size()
+	var frozen := get_tree().paused
+	card.choose(1)
+	await wait.call(1.4)
+	var second: int = xs.points
+	card.choose(0)
+	await wait.call(1.4)
+	var ok: bool = opened and shown == 3 and frozen and second == 1 and xs.points == 0 \
+		and not LevelUpCard.open_now and not get_tree().paused
+	print("LEVELSHOT shown=%d frozen=%s after_first=%d after_second=%d open=%s ranks=%s %s" % [
+		shown, frozen, second, xs.points, LevelUpCard.open_now, xs.ranks, "ok" if ok else "FAILED"])
 	get_tree().quit()
 
 
@@ -2070,7 +2102,7 @@ func _xp_test() -> void:
 	xs.learn(&"heavy_hand")
 	if xs.rank(&"heavy_hand") < 1:
 		fails += 1
-	player.open_skills()
+	player.skill_spell.open()
 	if player.skill_spell and player.skill_spell.content and player.skill_spell.content.has_method(&"trigger_levelup_fx"):
 		player.skill_spell.content.call(&"trigger_levelup_fx", xs.level)
 	await get_tree().create_timer(0.55, true, false, true).timeout

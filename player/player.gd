@@ -219,7 +219,7 @@ func _ready() -> void:
 		ltw.tween_property(flash, ^"light_energy", 0.0, 0.55)
 		ltw.tween_callback(flash.queue_free)
 		if OS.get_cmdline_user_args().is_empty() and hp > 0.0 and skill_spell:
-			_open_level_up_deferred.call_deferred(lvl))
+			_open_level_up_deferred.call_deferred())
 	vitals = VitalsProjection.new(self)
 	cam.add_child(vitals)
 	hp_changed.emit(hp, max_hp)
@@ -875,24 +875,22 @@ func toggle_explore() -> void:
 		auto_explore.toggle()
 
 
+## K: with a choice waiting it is the three medals, otherwise the constellation.
 func open_skills() -> void:
-	if hp > 0.0 and not SpellCircle.showing() and skill_spell:
+	if hp > 0.0 and not SpellCircle.showing() and skill_spell and not LevelUpCard.show_for(self):
 		skill_spell.open()
 
 
-func _open_level_up_deferred(lvl: int) -> void:
+func _open_level_up_deferred() -> void:
 	var tree := get_tree()
-	if tree:
-		await tree.create_timer(0.45, true, false, true).timeout
-	if not is_inside_tree() or hp <= 0.0 or skill_spell == null:
+	if tree == null:
 		return
-	if SpellCircle.showing() and not skill_spell.is_open:
-		for spell: SpellCircle in [pack_spell, wheel_spell]:
-			if spell and spell.is_open:
-				spell.close()
-	skill_spell.open()
-	if skill_spell.content and skill_spell.content.has_method(&"trigger_levelup_fx"):
-		skill_spell.content.call(&"trigger_levelup_fx", lvl)
+	await tree.create_timer(0.6, true, false, true).timeout
+	# whatever else is on screen goes first
+	while is_inside_tree() and hp > 0.0 and (SpellCircle.showing() or CompareCard.open_now or tree.paused):
+		await tree.create_timer(0.3, true, false, true).timeout
+	if is_inside_tree() and hp > 0.0:
+		LevelUpCard.show_for(self)
 
 
 ## Puts the whole stack on the floor in front of you.

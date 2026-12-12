@@ -244,8 +244,10 @@ func _open_full_map() -> void:
 
 
 func _open_skills() -> void:
-	if world and world.player and world.player.skill_spell:
-		_handoff_to_spell(world.player.skill_spell)
+	wants_close.emit()
+	if world and world.player:
+		await get_tree().create_timer(0.3, true, false, true).timeout
+		world.player.open_skills()
 
 
 func _open_pack() -> void:

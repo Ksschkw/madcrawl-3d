@@ -301,7 +301,7 @@ func total_points_spent() -> int:
 
 func can_learn(id: StringName) -> bool:
 	var def := SkillData.get_skill(id)
-	if def.is_empty():
+	if def.is_empty() or id in SkillData.NOT_BUILT:
 		return false
 	if points <= 0 or not is_unlocked(id):
 		return false

@@ -502,6 +502,15 @@ const ALL := {
 }
 
 
+## Written down but not yet built: no code reads what these promise, so none is offered or sold.
+const NOT_BUILT: Array[StringName] = [
+	&"iron_wind", &"momentum", &"unbroken", &"soft_step", &"pickpocket", &"shadow_dance",
+	&"light_fingers", &"death_from_nowhere", &"smoke_eyes", &"firewalker", &"phoenix_spark",
+	&"arc_conduit", &"tinkerer", &"wand_savant", &"storm_engine", &"steady_arm", &"brewers_nose",
+	&"iron_lungs", &"coatsmith", &"potent_mix", &"distiller", &"chain_reaction", &"leader",
+	&"beast_tongue", &"shared_pain", &"gratitude", &"banner_of_the_lucid"]
+
+
 static func get_skill(id: StringName) -> Dictionary:
 	return ALL.get(id, {})
 
