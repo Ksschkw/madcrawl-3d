@@ -116,6 +116,7 @@ func setup_monster(w: Node, at: Vector2i, the_kind: StringName) -> void:
 	if _def.has("paint"):
 		_paint(&"paint", _def.paint)
 	_extras()
+	MonsterArmour.dress(_model, kind, rng)
 	if _model == null and _static_model == null:
 		Look.bake(_parts, "", 0.012)
 	_parts.scale = Vector3.ONE * _size

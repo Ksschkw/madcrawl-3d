@@ -814,6 +814,8 @@ func _monster_sheet() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--kinds="):
 			only = a.get_slice("=", 1).split(",")
+		elif a == "--armoured":
+			MonsterArmour.always = true
 	for kind: StringName in Defs.monsters:
 		if not only.is_empty() and not only.has(String(kind)):
 			continue

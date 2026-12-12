@@ -21,6 +21,7 @@ var pupils: Array[Node3D] = []
 var anims: AnimationPlayer
 var hand: Node3D            ## put a held thing under here
 var height := 1.0
+var meta := {}              ## the biped's measurements (empty for a rigged non-biped)
 var head_top := 0.3         ## how far above the head bone the model's highest point is
 var _skeleton: Skeleton3D
 
@@ -41,7 +42,7 @@ static func make(id: StringName, eye_color := Color("0b0a0a")) -> CreatureModel:
 
 func _build(id: StringName, eye_color: Color) -> void:
 	name = "Model"
-	var meta: Dictionary = (load("%s%s.json" % [DIR, id]) as JSON).data
+	meta = (load("%s%s.json" % [DIR, id]) as JSON).data
 	height = meta.height
 	var scene: Node3D = (load("%s%s.glb" % [DIR, id]) as PackedScene).instantiate()
 	scene.rotation.y = PI
