@@ -808,7 +808,7 @@ func _actors_step() -> void:
 			_drown_acc.erase(aid)
 			if fire[i] > 0 and not flying:
 				st.add(&"burning")
-		if gas[i] > 0.15:
+		if gas[i] > 0.15 and not (a is Player and Runics.wards(a as Player, &"respiration", "CLEAN AIR")):
 			var g_name := gas_kind_at(c)
 			if g_name == &"potion_mist":
 				var p_acc := float(_potion_tick_acc.get(aid, 0.0)) + dt

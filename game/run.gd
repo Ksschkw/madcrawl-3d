@@ -221,11 +221,15 @@ func display_name(s: ItemStack) -> String:
 	var name: String = String(def.get("name", String(s.id).capitalize())) if kind_known else String(appearance.get(s.id, def.get("name", String(s.id))))
 	if cat == &"wand" and s.affix != &"" and Defs.wand_affixes.has(s.affix):
 		name = "%s %s" % [Defs.wand_affixes[s.affix].name, name]
-	if s.known and s.enchant != 0:
-		name = "%+d %s" % [s.enchant, name]
+	if s.enchant != 0:
+		name = ("%+d %s" % [s.enchant, name]) if s.known else "+?? " + name
+	if s.runic != &"" and not s.runic_known:
+		name += " of ???"
 	if s.runic != &"" and s.runic_known:
 		var rdef: Dictionary = Defs.weapon_runics.get(s.runic, Defs.armour_runics.get(s.runic, {}))
-		if not rdef.is_empty():
+		if s.runic == &"slaying":
+			name += " of %s Slaying" % String(s.affix if s.affix != &"" else &"beast").capitalize()
+		elif not rdef.is_empty():
 			name += " " + String(rdef.name)
 	return name
 

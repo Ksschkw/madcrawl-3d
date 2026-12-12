@@ -116,6 +116,7 @@ var _shake := 0.0
 var _bob := 0.0
 var _last_step := 0
 var _hurt_flash := 0.0
+var _burden_t := 0.0    ## seconds spent in armour of Burden, which grows heavier
 var _leg: Node3D
 var _was_on_floor := true
 var _lock_marker: Label3D
@@ -526,6 +527,16 @@ func _show_weapon() -> void:
 	_weapon_node.position = Vector3(0, -0.05, 0)
 	_weapon_node.rotation = HOLD.get(weapon_id, Vector3(-0.5, 0, -0.15))
 	_right.add_child(_weapon_node)
+	var held := pack.get_uid(equipped.get(&"weapon", 0))
+	if held and (held.enchant > 0 or held.runic != &""):
+		var twinkle := Runics.sparks(Runics.colour(held.runic if held.runic_known else &""), 12, 0.8)
+		twinkle.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		twinkle.emission_box_extents = Vector3(0.04, 0.3, 0.04)
+		twinkle.position = Vector3(0, 0.4, 0)
+		twinkle.gravity = Vector3(0, 0.3, 0)
+		twinkle.initial_velocity_max = 0.15
+		twinkle.local_coords = true
+		_weapon_node.add_child(twinkle)
 	_layer(_weapon_node, 2)
 	# the fist closes on the handle, so it turns with the weapon
 	_grip_r.position = _weapon_node.position
@@ -1221,7 +1232,9 @@ func _physics_process(delta: float) -> void:
 	if sprinting:
 		_spend_breath(14.0 * delta)
 	var armor_def := Defs.item(armor_id)
-	var str_pen := Run.strength_penalty(armor_def)
+	var worn := pack.get_uid(equipped.get(&"armour", 0))
+	_burden_t = _burden_t + delta if worn and worn.runic == &"burden" else 0.0
+	var str_pen := Run.strength_penalty(_weighed(armor_def))
 	var spd := walk_speed * (1.55 if sprinting else 1.0) \
 		* statuses.mod(&"speed") * float(armor_def.speed) * float(str_pen.speed_mult)
 	if full:
@@ -1682,14 +1695,16 @@ func _attack(forced_slot: StringName = &"") -> void:
 		var props: Array = []
 		if slot_name in [&"heavy", &"riposte", &"finisher"]:
 			props.append(slot_name)
+		dmg *= Runics.damage_mult(self, w_stack, c)
 		c.take_hit(dmg, self, push_vec, sl_kind, poise_dmg, zone, props)
+		Runics.feel(self, w_stack, c.global_position + Vector3.UP * c.head_height)
 		if c.alive() and slot_name in [&"heavy", &"finisher"] and xp_sys and xp_sys.has_flag(&"spark_heavy"):
 			c.set_burning(true)
 		if not c.alive() or is_crit:
 			crit_hit = true
 		if focused and c.alive() and c.state not in [Creature.S.FLYING, Creature.S.DOWN]:
 			c.stagger(0.8)
-		_on_weapon_hit_effects(w_stack, c, slot_name)
+		_on_weapon_hit_effects(w_stack, c, slot_name, dmg)
 		hit_landed.emit(c.global_position + Vector3.UP * c.head_height * 0.8, dmg, c)
 		hit_any = true
 	var broke_any := false
@@ -1724,16 +1739,20 @@ func _attack(forced_slot: StringName = &"") -> void:
 		Sfx.play(&"jump", -6.0, 0.7 + float(w.cd) * 0.2)
 
 
-func _on_weapon_hit_effects(w_stack: ItemStack, c: Creature, slot_name: StringName = &"") -> void:
+## Armour of Burden asks one more strength for every minute you have worn it.
+func _weighed(def: Dictionary) -> Dictionary:
+	if _burden_t < 60.0:
+		return def
+	var heavier := def.duplicate()
+	heavier["str"] = int(def.get("str", 0)) + int(_burden_t / 60.0)
+	return heavier
+
+
+func _on_weapon_hit_effects(w_stack: ItemStack, c: Creature, slot_name: StringName = &"", dmg := 0.0) -> void:
 	if _coated_hits > 0 and not _coated_effects.is_empty():
 		_coated_hits -= 1
 		Effects.apply(_coated_effects, EffectCtx.make(world, self, c, c.global_position))
-	if w_stack and w_stack.runic != &"" and Defs.weapon_runics.has(w_stack.runic):
-		var rdef: Dictionary = Defs.weapon_runics[w_stack.runic]
-		if randf() < float(rdef.get("chance", 0.0)):
-			w_stack.runic_known = true
-			w_stack.known = true
-			Effects.apply(rdef.get("effects", []), EffectCtx.make(world, self, c, c.global_position))
+	Runics.weapon_hit(self, w_stack, c, dmg)
 	if has_charm(&"reaction") and randf() < 0.05 * float(charm_power(&"reaction")) and world:
 		Effects.apply([{"do": &"explode", "power": 3.5}], EffectCtx.make(world, self, null, c.global_position))
 	if has_charm(&"thieving") and randf() < 0.1 * float(charm_power(&"thieving")) and c is Monster:
@@ -2063,19 +2082,14 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind := &"blunt
 	if from != null:
 		var a_stack := pack.get_uid(equipped.get(&"armour", 0))
 		var adef := Defs.item(armor_id)
-		var apen := Run.strength_penalty(adef)
+		var apen := Run.strength_penalty(_weighed(adef))
 		var def_val := float(adef.def) + (float(a_stack.enchant) * 0.5 if a_stack else 0.0) + float(apen.def_delta)
 		if xp_sys:
 			def_val += xp_sys.skill_mod(&"armour_bonus")
 		if shield_id != &"":
 			def_val += float(Defs.item(shield_id).get("def", 0.0))
 		amount = maxf(0.5, amount - maxf(0.0, def_val))
-		if a_stack and a_stack.runic != &"" and Defs.armour_runics.has(a_stack.runic):
-			var rdef: Dictionary = Defs.armour_runics[a_stack.runic]
-			if randf() < float(rdef.get("chance", 0.0)):
-				a_stack.runic_known = true
-				a_stack.known = true
-				Effects.apply(rdef.get("effects", []), EffectCtx.make(world, self, from, global_position))
+		amount = Runics.armour_hit(self, a_stack, from, amount)
 	hp -= amount
 	if amount >= 4.0:
 		haul.drop()

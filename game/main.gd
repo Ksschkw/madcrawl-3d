@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--runetest"):
+		_runetest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--gastest"):
 		_gastest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--throwtest"):
@@ -612,6 +614,83 @@ func _cmpshot() -> void:
 	var ok := opened and found and player.weapon_id == &"sword" and not get_tree().paused and not CompareCard.open_now
 	print("CMPSHOT paused=%s card=%s still_paused=%s open=%s weapon=%s %s" % [opened, found, get_tree().paused, CompareCard.open_now, player.weapon_id, "ok" if ok else "FAILED"])
 	get_tree().quit(0 if ok else 1)
+
+
+## Run: godot --path . -- --runetest   (every rune goes off against a live monster, with a picture)
+func _runetest() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var pause := func(n: int) -> void:
+		for f in n:
+			await get_tree().process_frame
+	await pause.call(15)
+	for c in creatures.duplicate():
+		if c != player:
+			remove_creature(c)
+	player.hp = 9999.0
+	player.max_hp = 9999.0
+	var blade := ItemStack.make(&"sword")
+	blade.enchant = 2
+	blade.runic = &"force"
+	player.swap_equipped(&"weapon", blade)
+	var spot := func() -> Monster:
+		var m := Monster.new()
+		m.setup_monster(self, map.cell_of(player.global_position - player.global_basis.z * 3.0), &"goblin")
+		add_child(m)
+		creatures.append(m)
+		m.global_position = player.global_position - player.global_basis.z * 3.0
+		return m
+	var fired: Array[StringName] = []
+	for id: StringName in CharmData.WEAPON_RUNICS:
+		var m: Monster = spot.call()
+		var st := ItemStack.make(&"sword")
+		st.runic = id
+		st.affix = &"goblin"
+		if id == &"slaying":
+			if Runics.damage_mult(player, st, m) == 3.0:
+				fired.append(id)
+		else:
+			for i in 300:
+				if st.runic_known or not m.alive():
+					break
+				Runics.weapon_hit(player, st, m, 4.0)
+			if st.runic_known:
+				fired.append(id)
+		await pause.call(4)
+		for c in creatures.duplicate():
+			if c != player:
+				remove_creature(c)
+	var worn: Array[StringName] = []
+	for id: StringName in CharmData.ARMOUR_RUNICS:
+		var m: Monster = spot.call()
+		var st := ItemStack.make(&"mail")
+		st.runic = id
+		for i in 300:
+			if st.runic_known:
+				break
+			player.rotation.y += PI if id == &"vulnerability" and i == 0 else 0.0
+			Runics.armour_hit(player, st, m, 4.0)
+		if st.runic_known:
+			worn.append(id)
+		await pause.call(4)
+		for c in creatures.duplicate():
+			if c != player:
+				remove_creature(c)
+	var target: Monster = spot.call()
+	await pause.call(20)
+	var shown := ItemStack.make(&"sword")
+	shown.runic = &"quietus"
+	player.set_meta(&"flourish_force", -100000)
+	Runics.weapon_hit(player, blade, target, 4.0)
+	for i in 100:
+		if blade.runic_known:
+			break
+		Runics.weapon_hit(player, blade, target, 4.0)
+	await get_tree().create_timer(0.3).timeout
+	await RenderingServer.frame_post_draw
+	_save_shot("user://shots/rune.png")
+	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
+	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
 
 
 ## Run: godot --headless --path . -- --gastest
@@ -2338,9 +2417,9 @@ func _populate() -> void:
 					side_gear_done = true
 					var pool: Array = Items.POOLS[clampi(d, 1, 5) - 1]
 					if d % 2 == 1:
-						_loot(&"weapon", pool[0][rng.randi() % pool[0].size()], spots.pop_back())
+						_gear(&"weapon", pool[0][rng.randi() % pool[0].size()], spots.pop_back(), rng, 0.8)
 					else:
-						_loot(&"armor", pool[1][rng.randi() % pool[1].size()], spots.pop_back())
+						_gear(&"armor", pool[1][rng.randi() % pool[1].size()], spots.pop_back(), rng, 0.8)
 				elif brews < 7 and not spots.is_empty() and rng.randf() < 0.80:
 					brews += 1
 					if rng.randf() < 0.25:
@@ -2420,7 +2499,7 @@ func _populate() -> void:
 				var spots2 := _free_cells(room2.cells, rng)
 				if not spots2.is_empty():
 					var pool2: Array = Items.POOLS[clampi(d, 1, 5) - 1]
-					_loot(&"weapon", pool2[0][0], spots2.pop_back())
+					_gear(&"weapon", pool2[0][0], spots2.pop_back(), rng, 0.45)
 				break
 
 
@@ -2651,6 +2730,15 @@ func _loot(kind: StringName, id: StringName, at: Vector2i) -> Loot:
 	return l
 
 
+## A weapon or suit on the floor, which may be an enchanted or runed one.
+func _gear(kind: StringName, id: StringName, at: Vector2i, rng: RandomNumberGenerator, chance: float) -> Loot:
+	var l := _loot(kind, id, at)
+	var st := ItemStack.make(id)
+	Runics.roll(st, &"weapon" if kind == &"weapon" else &"armour", rng, chance, depth)
+	l.stack = st
+	return l
+
+
 ## Three things on three altars, and you may take one.
 func _vault_loot(spots: Array[Vector2i]) -> void:
 	var pool: Array = Items.POOLS[clampi(depth + 1, 1, 5) - 1]
@@ -2687,13 +2775,8 @@ func _loot_from_bag(at: Vector2i, rng: RandomNumberGenerator, min_rarity := 0) -
 	if cat == &"wand":
 		st.affix = Run.bags[&"wand_affix"].draw() if Run.bags.has(&"wand_affix") and rng.randf() < 0.45 else &""
 		st.charges = WandData.max_charges(st)
-	elif cat in [&"weapon", &"armour"] and rng.randf() < 0.35:
-		st.enchant = 1 if rng.randf() < 0.8 else 2
-		if rng.randf() < 0.4:
-			var tbl: Dictionary = Defs.weapon_runics if cat == &"weapon" else Defs.armour_runics
-			var keys := tbl.keys()
-			if not keys.is_empty():
-				st.runic = keys[rng.randi() % keys.size()]
+	elif cat in [&"weapon", &"armour"]:
+		Runics.roll(st, cat, rng, 0.6, depth)
 	elif cat == &"throwable":
 		st.count = rng.randi_range(2, 4)
 	var lt := _loot(lkind, id, at)
@@ -2930,7 +3013,7 @@ func _on_exploded(at: Vector3, power: float) -> void:
 	if player_alive():
 		var tp := player.global_position - at
 		var pd := tp.length()
-		if pd < radius:
+		if pd < radius and not Runics.wards(player, &"dampening", "DAMPENED!"):
 			var away_p := (Vector3(tp.x, 0.0, tp.z).normalized() if Vector2(tp.x, tp.z).length() > 0.1 else Vector3.FORWARD)
 			var dmg_mult := 0.35 if not player.is_on_floor() else 0.6
 			player.take_hit(power * dmg_mult * (1.0 - pd / radius), null, away_p * (radius - pd) * 3.4 + Vector3.UP * (6.0 + power * 0.35))

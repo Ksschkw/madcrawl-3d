@@ -65,6 +65,7 @@ var vel := Vector3.ZERO
 var damage := 2.5
 var shooter: Node3D
 var _life := 3.2
+var _turned := false    ## thrown back by runed armour, and now after whoever sent it
 var _gravity := 1.6
 var _light: OmniLight3D
 var _spec: Dictionary = KINDS[&"spit"]
@@ -153,12 +154,25 @@ func _physics_process(dt: float) -> void:
 	var push := float(_spec.get("push", 2.5))
 	var dmg_kind: StringName = _spec.get("dmg_kind", &"blunt")
 	var p := world.get(&"player") as Player
-	if is_instance_valid(p) and p.hp > 0.0:
+	if _turned and is_instance_valid(shooter) and shooter is Creature and (shooter as Creature).alive():
+		var sender := shooter as Creature
+		if global_position.distance_to(sender.global_position + Vector3.UP * (sender.head_height * 0.6)) < sender.hit_radius + 0.55:
+			sender.take_hit(damage * 2.0, p, vel.normalized() * push, dmg_kind)
+			_splash(true)
+			return
+	if not _turned and is_instance_valid(p) and p.hp > 0.0:
 		var chest := p.global_position + Vector3.UP * 1.0
 		if global_position.distance_to(chest) < 0.85:
 			if p.is_dodging():
 				p.dodged(shooter)
 				_splash(false)
+			elif randf() < 0.3 and Runics.wards(p, &"reflection", "REFLECTED!"):
+				_turned = true
+				_life = 2.0
+				_gravity = 0.0
+				var back := (shooter.global_position + Vector3.UP if is_instance_valid(shooter) else global_position - vel) - global_position
+				vel = back.normalized() * vel.length() * 1.4
+				return
 			else:
 				p.take_hit(damage, shooter, vel.normalized() * push, dmg_kind)
 				_splash(true, [p])
