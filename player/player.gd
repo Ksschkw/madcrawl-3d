@@ -125,6 +125,7 @@ var _lock_marker: Label3D
 var _flick := 0.0
 var _fov_kick := 0.0
 var zoom := 0.0                  ## degrees the view has closed in (weapon compare)
+var peer := 0.0                  ## and closes in on its own beside something that matters
 var _magnet := 0.0
 var _magnet_on: Creature
 var _lock_lost := 0.0
@@ -1577,6 +1578,18 @@ func _update_focus() -> void:
 		focus_text = focus.call(&"prompt", self)
 
 
+## Standing by something that matters (not a crate, a door or a stick), with nothing hunting near.
+func _worth_a_closer_look(spd: float) -> bool:
+	if focus == null or spd > 3.0 or haul.carrying() or lock != null:
+		return false
+	if focus is Breakable or focus is Pickup or focus is Doorway:
+		return false
+	for c: Creature in world.creatures:
+		if c is Monster and c.alive() and c.state != Creature.S.SLEEP and _flat_to(c).length() < 8.0:
+			return false
+	return true
+
+
 func _creature_dead_ends(c: Creature) -> bool:
 	return c.hp <= 0.0
 
@@ -2323,7 +2336,8 @@ func _feel(delta: float, spd: float) -> void:
 			cam.rotation.z = randf_range(-1, 1) * amp * 0.075
 	_third_person_view(real_dt, spd)
 	_fov_kick = move_toward(_fov_kick, 0.0, real_dt * 28.0)
-	cam.fov = 80.0 + _fov_kick - zoom
+	peer = move_toward(peer, 14.0 if _worth_a_closer_look(spd) else 0.0, real_dt * 26.0)
+	cam.fov = 80.0 + _fov_kick - maxf(zoom, peer)
 	# swing: the right hand sweeps across (held stiff, it hangs wherever it had got to)
 	if not statuses.stiff():
 		_swing_t = maxf(0.0, _swing_t - delta)

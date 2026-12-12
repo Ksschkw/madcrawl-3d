@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--peertest"):
+		_peertest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--missileshot"):
 		_missileshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--streakshot"):
@@ -723,6 +725,27 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --headless --path . -- --peertest   (the view closes in by a find, and opens again)
+func _peertest() -> void:
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+	await wait.call(1.0)
+	for c in creatures.duplicate():
+		c.queue_free()
+		creatures.erase(c)
+	var at := player.global_position - player.global_basis.z * 1.6
+	_loot(&"weapon", &"sword", map.cell_of(at))
+	var found: Node3D = get_tree().get_nodes_in_group(&"interact").filter(func(n: Node) -> bool: return n is Loot).back()
+	found.global_position = at
+	await wait.call(1.2)
+	var near := player.peer
+	found.queue_free()
+	await wait.call(1.2)
+	var ok: bool = near > 13.0 and player.peer < 0.1
+	print("PEERTEST near=%.1f after=%.1f %s" % [near, player.peer, "ok" if ok else "FAILED"])
 	get_tree().quit()
 
 

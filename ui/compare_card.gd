@@ -69,7 +69,7 @@ func _clear_view(on: bool) -> void:
 
 func _zoom(v: float) -> void:
 	player.zoom = v
-	player.cam.fov = 80.0 - v
+	player.cam.fov = 80.0 - maxf(v, player.peer)
 
 
 func _input(event: InputEvent) -> void:
