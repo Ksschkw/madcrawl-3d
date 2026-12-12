@@ -63,6 +63,50 @@ static func chill(root: Node, on: bool) -> void:
 			mi.remove_meta(&"thawed")
 
 
+## Flames licking up a body `height` tall and `radius` round: hung on the body itself, not over it.
+static func ablaze(height: float, radius: float) -> Node3D:
+	var root := Node3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.32, 0.5)
+	for f: Array in [[0.0, 0.42, 1.0, 1.35], [1.0, 0.24, -0.8, 1.0], [-1.0, 0.62, 0.3, 0.9], [0.2, 0.14, -1.0, 0.8]]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = quad
+		mi.material_override = flame()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var s := float(f[3]) * clampf(height * 0.85, 0.7, 2.6)
+		mi.scale = Vector3.ONE * s
+		mi.position = Vector3(float(f[0]) * radius * 0.8, height * float(f[1]) + 0.1 * s, float(f[2]) * radius * 0.8)
+		root.add_child(mi)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.6, 0.25)
+	light.light_energy = 1.3
+	light.omni_range = 4.0
+	light.position = Vector3(0, height * 0.5, 0)
+	light.add_to_group(&"flicker")
+	root.add_child(light)
+	return root
+
+
+static var _enraged: Dictionary = {}
+
+
+## A red glaze over a body that has lost its head.
+static func rage(root: Node, on: bool) -> void:
+	for n: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh is QuadMesh or not on:
+			continue
+		var under := mi.material_overlay
+		if not _enraged.has(under):
+			var m := ShaderMaterial.new()
+			m.shader = ICE
+			m.set_shader_parameter(&"core", Color(0.85, 0.08, 0.04))
+			m.set_shader_parameter(&"edge_colour", Color(1.0, 0.55, 0.2))
+			m.next_pass = under
+			_enraged[under] = m
+		mi.material_overlay = _enraged[under]
+
+
 static var text_scale := 1.0    ## world lettering grows when the camera stands back
 
 

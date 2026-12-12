@@ -93,11 +93,11 @@ const ALL := {
 	},
 	&"goblin_berserker": {
 		"name": "Goblin Berserker", "faction": &"goblin", "role": &"berserker",
-		"hp": 24.0, "speed": 3.8, "dmg": 4.2, "reach": 1.7, "sight": 13.0,
+		"hp": 44.0, "speed": 3.9, "dmg": 5.0, "reach": 1.8, "sight": 13.0,
 		"head_height": 1.72, "hit_radius": 0.64, "size": 1.35,
 		"windup": 0.4, "recover": 0.6, "stagger_at": 0.45, "flee_below": 0.0, "poise": 24.0,
 		"voice": ["kid", 1.15], "hostile_to": [&"player", &"people"], "sfx_attack": &"roar",
-		"lunge": 1.3, "knock": 5.0, "melee_kind": &"cut", "enrage_below": 0.5,
+		"lunge": 1.3, "knock": 5.0, "melee_kind": &"cut", "enrage_below": 0.65, "enrage_after": 6.0,
 		"model": &"goblin_berserker", "gear": &"axe", "chatter": true,
 		"lore": "Too angry to run away, and twice as dangerous once it starts bleeding.",
 	},

@@ -220,9 +220,12 @@ func _process(delta: float) -> void:
 		world.player.said.emit(String(ALL[kind][1]))
 		if kind == &"ambush":
 			get_tree().create_timer(1.6).timeout.connect(_next_wave)
-	if _had_prize and (not is_instance_valid(_prize) or _prize.global_position.distance_to(centre + Vector3.UP * 1.05) > 0.6):
+	if _had_prize and (not is_instance_valid(_prize) or _moved_off(_prize)):
 		_had_prize = false
-		_spring()
+		# only your own hand on the prize: not a blast, a thief or a settling from across the floor
+		var d: Vector3 = world.player.global_position - centre
+		if _entered and Vector2(d.x, d.z).length() < 5.0:
+			_spring()
 	if _waves > 0 and _waves < 100:
 		_wave = _wave.filter(func(m: Variant) -> bool: return is_instance_valid(m) and m.alive())
 		if _wave.is_empty():
@@ -233,6 +236,12 @@ func _process(delta: float) -> void:
 				world.player.said.emit("The room falls still. Something gleams.")
 				world._loot_from_bag(map.cell_of(centre + Vector3(0, 0, 1.5)), rng, 2)
 				Sfx.play(&"ui_praise")
+
+
+## Sideways only: loot bobs and settles up and down on its own.
+func _moved_off(prize: Node3D) -> bool:
+	var d := prize.global_position - centre
+	return Vector2(d.x, d.z).length() > 0.6
 
 
 ## The prize was taken: the room has something to say about it.

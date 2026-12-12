@@ -52,7 +52,7 @@ const ALL := {
 	&"afraid": {"name": "Afraid", "icon": &"afraid", "color": Color("d8d070"), "good": false, "secs": 8.0, "flags": [&"afraid"]},
 	&"entranced": {"name": "Entranced", "icon": &"entranced", "color": Color("8affd0"), "good": false, "secs": 10.0, "flags": [&"entranced"]},
 	&"berserk": {"name": "Berserk", "icon": &"berserk", "color": Color("d23a2b"), "good": true, "secs": 8.0,
-		"flags": [&"berserk"], "mods": {"dmg_out": 1.5, "dmg_in": 1.25}},
+		"flags": [&"berserk"], "mods": {"dmg_out": 1.5, "dmg_in": 1.25, "speed": 1.4, "attack_speed": 1.45}},
 	&"focused": {"name": "Focused", "icon": &"focused", "color": Color("ffd24a"), "good": true, "secs": 2.5, "flags": [&"focused"],
 		"mods": {"dmg_out": 1.75}, "ends_on": [&"attack_landed"]},
 	&"limping": {"name": "Limping", "icon": &"limping", "color": Color("a8705a"), "good": false, "secs": 6.0, "mods": {"speed": 0.6}},

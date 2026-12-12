@@ -1028,8 +1028,16 @@ func status_ended(id: StringName) -> void:
 			say(&"hero", 1.4)
 
 
-func _show_fire(_yes: bool) -> void:
-	pass
+var _fire_fx: Node3D
+
+
+func _show_fire(yes: bool) -> void:
+	if yes and _fire_fx == null:
+		_fire_fx = Look.ablaze(head_height, hit_radius)
+		add_child(_fire_fx)
+	elif not yes and _fire_fx:
+		_fire_fx.queue_free()
+		_fire_fx = null
 
 
 ## Heard a noise at `at`. Sleepers wake; the curious come and look.

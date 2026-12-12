@@ -418,7 +418,8 @@ func _third_person_view(delta: float, spd: float) -> void:
 	_cam_pivot.z = lerpf(_cam_pivot.z, from.z, flat)
 	_cam_pivot.y = lerpf(_cam_pivot.y, from.y, 1.0 - exp(-10.0 * delta))
 	var wheel_up := wheel_spell != null and wheel_spell.is_open
-	_wheel_t = move_toward(_wheel_t, 1.0 if wheel_up else 0.0, delta * 5.0)
+	# in real time: the camera has to arrive before the world stops
+	_wheel_t = move_toward(_wheel_t, 1.0 if wheel_up else 0.0, delta / maxf(Engine.time_scale, 0.02) * 5.0)
 	_ghost_body(wheel_up and show_body)
 	# the wheel brings the camera in a little, and you more to the middle of it
 	var offset := TP_OFFSET * Vector3.ONE.lerp(TP_WHEEL, smoothstep(0.0, 1.0, _wheel_t)) * k

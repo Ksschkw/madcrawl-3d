@@ -247,7 +247,8 @@ func ignite(c: Vector2i, strength := 2) -> void:
 			return
 		Rules.evaporate_potion(self, c)
 		return
-	var fuel := _fuel_for(t, on, strength)
+	# bare stone: a thrown flame stays a few seconds; only the flicker under a burning body is brief
+	var fuel := _fuel_for(t, on, strength * 5 if strength >= 2 else strength)
 	if fire[i] == 0:
 		burning.append(c)
 		ignited.emit(c)

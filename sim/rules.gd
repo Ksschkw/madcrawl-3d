@@ -403,6 +403,7 @@ static func boil_pack_potions(actor: Node3D, sim: GridSim, dt: float) -> StringN
 	var pid := pick.id
 	(pack as Pack).take(pick.uid, 1)
 	var cell := sim.map.cell_of(actor.global_position)
+	sim.douse(cell)  # the boil-over smothers its own flame, or the flame would eat the cloud at once
 	sim.add_potion_gas(cell, pid, 0.8)
 	if actor.has_signal(&"said"):
 		actor.said.emit("Your %s boiled!" % Defs.item(pid).get("name", "potion"))
@@ -530,6 +531,7 @@ static func boil_potion_node(sim: GridSim, node: Node3D) -> bool:
 	if def.get("cat") != &"potion":
 		return false
 	var cell := sim.map.cell_of(node.global_position)
+	sim.douse(cell)  # the boil-over smothers its own flame, or the flame would eat the cloud at once
 	sim.add_potion_gas(cell, pid, 0.8)
 	node.queue_free()
 	return true

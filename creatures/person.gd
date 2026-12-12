@@ -18,7 +18,6 @@ var held_r: Node3D
 var held_l: Node3D
 var _hit_t := 0.0
 var _swing_t := 0.0
-var _fire_fx: Node3D
 var _sing_cd := 0.0
 var home_pos := Vector3.ZERO
 
@@ -144,22 +143,6 @@ func remember(from: Node3D) -> void:
 	if from == world.player and role == &"farmer" and held_l and rng.randf() < 0.7:
 		drop(false)
 
-
-func _show_fire(yes: bool) -> void:
-	if yes and _fire_fx == null:
-		_fire_fx = Props.torch(false)
-		_fire_fx.position = Vector3(0, 0.9, 0)
-		_fire_fx.scale = Vector3.ONE * 2.5
-		for m: MeshInstance3D in _fire_fx.find_children("*", "MeshInstance3D", true, false):
-			if m.name != "Flame":
-				m.visible = false
-		add_child(_fire_fx)
-		# a burning farmer lets go of the chicken
-		if held_l:
-			drop(false)
-	elif not yes and _fire_fx:
-		_fire_fx.queue_free()
-		_fire_fx = null
 
 
 func prompt(by: Node3D) -> String:

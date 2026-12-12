@@ -17,7 +17,7 @@ static var _closed_frame := -10
 var content: Control
 var is_open := false
 var slow := 0.05
-var pause_world := false    ## true: truly freezes the world tree while open
+var pause_world := false    ## true: the slower, grander way in; every circle freezes the world
 var fill := 0.86            ## share of the screen's height the quad takes
 var free_mouse := true      ## false: the mouse stays captured while open
 var _paused_tree := false
@@ -234,16 +234,20 @@ func open() -> void:
 		tw.tween_method(_set_opacity, 0.0, 1.0, 0.42).set_ease(Tween.EASE_OUT)
 		tw.tween_method(_sweep, 0.01, 1.0, 0.45)
 		tw.tween_property(_light, ^"light_energy", 0.8, 0.42)
-		tw.chain().tween_callback(func() -> void:
-			if is_open and pause_world and get_tree():
-				_paused_tree = true
-				get_tree().paused = true)
 	else:
 		scale = Vector3.ONE * s * 0.3
 		tw.tween_property(self, ^"scale", Vector3.ONE * s, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_method(_set_opacity, 0.0, 1.0, 0.22)
 		tw.tween_method(_sweep, 0.01, 1.0, 0.35)
 		tw.tween_property(_light, ^"light_energy", 0.8, 0.28)
+	# time eases down, then the world stops outright: nothing unseen can hit you
+	tw.chain().tween_callback(_freeze)
+
+
+func _freeze() -> void:
+	if is_open and get_tree() and not get_tree().paused:
+		_paused_tree = true
+		get_tree().paused = true
 
 
 func close() -> void:

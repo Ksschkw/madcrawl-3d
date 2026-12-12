@@ -34,6 +34,7 @@ func _ready() -> void:
 	inst = self
 	for i in 6:
 		var p := AudioStreamPlayer.new()
+		p.process_mode = Node.PROCESS_MODE_ALWAYS    # menus freeze the world, not their own clicks
 		add_child(p)
 		_flat.append(p)
 	for i in 14:
@@ -106,5 +107,6 @@ func start_ambience() -> void:
 	_ambience = AudioStreamPlayer.new()
 	_ambience.stream = s
 	_ambience.volume_db = -14.0
+	_ambience.process_mode = Node.PROCESS_MODE_ALWAYS   # the cave keeps breathing while you read
 	add_child(_ambience)
 	_ambience.play()

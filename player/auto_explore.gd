@@ -52,7 +52,7 @@ func start() -> void:
 			_repath = 0.6
 			player.said.emit("nowhere left — heading to stairs")
 		else:
-			stop("floor explored — no path to stairs")
+			stop(_nowhere())
 			return
 	_hp_was = player.hp
 	Clock.want(&"explore", SPEED, 0.15)
@@ -191,13 +191,12 @@ func _plan_frontier() -> bool:
 	var map: DungeonMap = w.map
 	var explored: Explored = w.hud.get(&"explored") as Explored
 	var from := map.cell_of(player.global_position)
-	var target_cell := Vector2i(-1, -1)
-	var best_d := INF
+	var found: Array = []       # [distance squared, cell], every unexplored cell beside known ground
 	if explored:
 		for y in range(1, map.h - 1):
 			for x in range(1, map.w - 1):
 				var c := Vector2i(x, y)
-				if not map.walkable(c) or map.at(c) == DungeonMap.T.DOOR:
+				if not map.walkable(c) or _door_locked(c):
 					continue
 				if explored.has(c):
 					continue
@@ -208,19 +207,33 @@ func _plan_frontier() -> bool:
 					if explored.has(nb) and not _door_locked(nb):
 						near_known = true
 						break
-				if near_known:
-					var d := Vector2(from).distance_squared_to(Vector2(c))
-					if d < best_d and not w.sim.is_burning(c) and w.sim.gas_at(c) < 0.2:
-						best_d = d
-						target_cell = c
-	if target_cell.x < 0:
-		return false
-	_path = w.astar.get_point_path(from, target_cell, true)
+				if near_known and not w.sim.is_burning(c) and w.sim.gas_at(c) < 0.2:
+					found.append([Vector2(from).distance_squared_to(Vector2(c)), c])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	# the nearest one may sit behind a locked door or out of reach: go down the list
+	for f: Array in found:
+		_path = w.astar.get_point_path(from, f[1], true)
+		if _path.size() > 1 and not _path_locked():
+			_path_i = 1
+			return true
+	return false
+
+
+func _path_locked() -> bool:
 	for pt: Vector2 in _path:
 		if _door_locked(Vector2i(pt)):
-			return false
-	_path_i = 1
-	return _path.size() > 1
+			return true
+	return false
+
+
+## Why there is nowhere left to walk to, said truthfully.
+func _nowhere() -> String:
+	var w := player.world
+	var path: PackedVector2Array = w.astar.get_point_path(w.map.cell_of(player.global_position), w.map.exit, true)
+	for pt: Vector2 in path:
+		if _door_locked(Vector2i(pt)):
+			return "the way to the stairs is locked — find the key"
+	return "nothing left within reach"
 
 
 func _at_stairs() -> bool:

@@ -9,7 +9,6 @@ var _parts: Node3D
 var _pupils: Array[Node3D] = []
 var _swing := 0.0
 var _hurt := 0.0
-var _fire_fx: Node3D
 var held: Node3D
 var _size := 1.0
 var disguised := false          ## a mimic is a chest until you get close
@@ -20,6 +19,7 @@ var _pop_t := 0.0
 var _model: CreatureModel       ## null: this one is still primitives
 var _static_model: Node3D       ## a Meshy mesh with no rig, animated like the primitives were
 var _floats: Array[Tween] = []     ## the idle drift of loose armour pieces
+var _fought := 0.0                 ## seconds spent after someone, for those who lose their heads
 var _asleep := false
 var _swings := 0
 var _breath := 0.0
@@ -908,19 +908,6 @@ func idle_chatter() -> void:
 		say(&"gold" if rng.randf() < 0.5 else &"gossip", 1.8)
 
 
-func _show_fire(yes: bool) -> void:
-	if yes and _fire_fx == null:
-		_fire_fx = Props.torch(false)
-		for m: MeshInstance3D in _fire_fx.find_children("*", "MeshInstance3D", true, false):
-			if m.name != "Flame":
-				m.visible = false
-		_fire_fx.position = Vector3(0, head_height * 0.4, 0)
-		_fire_fx.scale = Vector3.ONE * (1.5 + head_height)
-		add_child(_fire_fx)
-	elif not yes and _fire_fx:
-		_fire_fx.queue_free()
-		_fire_fx = null
-
 
 ## The tell: a growl, and the body rears back for the rest of the wind-up (see _animate).
 func _is_heavy() -> bool:
@@ -948,6 +935,10 @@ func anim_hit() -> void:
 
 func anim_die() -> void:
 	_death_toss()
+	# a body that was drawn above its own feet (a bat, a bee) drops the rest of the way
+	for n: Node3D in [_model, _static_model]:
+		if n and n.position.y > 0.15:
+			create_tween().tween_property(n, "position:y", 0.0, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	if _model == null:
 		var tw := create_tween()
 		tw.tween_property(self, ^"rotation:z", PI / 2, 0.4).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
@@ -1062,6 +1053,11 @@ func status_ended(id: StringName) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var after := float(_def.get("enrage_after", 0.0))
+	if after > 0.0 and state == S.HUNT and is_instance_valid(grudge) and not statuses.flag(&"cannot_act"):
+		_fought += delta
+		if _fought >= after:
+			_go_berserk()
 	_buff_cd -= delta
 	_shot_cd -= delta
 	_oil_cd -= delta
@@ -1366,16 +1362,28 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := 
 	if state == S.DEAD:
 		return
 	var enrage := float(_def.get("enrage_below", 0.0))
-	if enrage > 0.0 and hp <= max_hp * enrage and not statuses.has(&"berserk"):
-		statuses.add(&"berserk", 12.0, 1, self)
-		Sfx.at(&"roar", global_position, -2.0, 1.6)
-		say(&"angry", 1.5)
+	if enrage > 0.0 and hp <= max_hp * enrage:
+		_go_berserk()
 	if _def.get("drop_oil_on_hurt", false) and _oil_cd <= 0.0 and world and world.get(&"sim"):
 		_oil_cd = 4.0
 		Effects.apply([{"do": &"puddle", "type": &"oil", "radius": 1.0, "secs": 60.0}], EffectCtx.make(world, self, null, global_position))
 	if _def.get("summon_waves", false) and _wave < 2 and hp < max_hp * [0.66, 0.33][_wave]:
 		_wave += 1
 		_summon()
+
+
+## For good: faster, harder, bigger, red all over, and it says so.
+func _go_berserk() -> void:
+	if state == S.DEAD or statuses.has(&"berserk"):
+		return
+	statuses.add(&"berserk", 9999.0, 1, self)
+	Sfx.at(&"roar", global_position, 2.0, 1.35)
+	say(&"angry", 1.5)
+	Look.rage(body if body else self, true)
+	create_tween().tween_property(_parts, "scale", Vector3.ONE * _size * 1.18, 0.35) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if world and world.player:
+		world.player.said.emit("The %s goes BERSERK!" % display_name)
 
 
 func hurt(amount: float, kind_of_hit: StringName, source: Node3D = null) -> void:
