@@ -552,7 +552,13 @@ func _cmpshot() -> void:
 	var found := card != null      # a freed card compares equal to null later
 	if card:
 		card._choose(true)
-	await get_tree().create_timer(0.8, true, false, true).timeout
+	# wait on the card itself: one long frame can outrun a fixed timer
+	var t0 := Time.get_ticks_msec()
+	var waited := 0
+	while CompareCard.open_now and Time.get_ticks_msec() - t0 < 3000:
+		await get_tree().process_frame
+		waited += 1
+	print("CMPSHOT closed after %d frames, %d ms" % [waited, Time.get_ticks_msec() - t0])
 	var ok := opened and found and player.weapon_id == &"sword" and not get_tree().paused and not CompareCard.open_now
 	print("CMPSHOT paused=%s card=%s still_paused=%s open=%s weapon=%s %s" % [opened, found, get_tree().paused, CompareCard.open_now, player.weapon_id, "ok" if ok else "FAILED"])
 	get_tree().quit(0 if ok else 1)
