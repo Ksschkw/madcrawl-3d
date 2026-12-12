@@ -2121,6 +2121,33 @@ func _explore_test() -> void:
 		if not player.auto_explore.active:
 			break
 	var moved := start_pos.distance_to(player.global_position)
+	# an item in sight: walked up to, marked, and not stopped for again
+	player.auto_explore.stop("")
+	var here := map.cell_of(player.global_position)
+	var spot := here
+	for y in range(-5, 6):
+		for x in range(-5, 6):
+			var c := here + Vector2i(x, y)
+			if Vector2(x, y).length() >= 3.0 and spot == here and map.inside(c) and map.walkable(c) and line_of_sight(here, c):
+				spot = c
+	for other: Node in get_tree().get_nodes_in_group(&"loot") + get_tree().get_nodes_in_group(&"pickups"):
+		other.free()
+	var bait := _loot(&"weapon", &"sword", spot)
+	player.auto_explore.start()
+	for f in 240:
+		await get_tree().physics_frame
+		if not player.auto_explore.active:
+			break
+	var gap := Vector2(bait.global_position.x - player.global_position.x, bait.global_position.z - player.global_position.z).length()
+	var marked := bait.has_node(^"ExploreMark")
+	var why := player.auto_explore.reason
+	player.auto_explore.start()
+	for f in 20:
+		await get_tree().physics_frame
+	var walked_on := player.auto_explore.active or player.auto_explore.reason.find("Sword") < 0
+	player.auto_explore.stop("")
+	print("EXPLORETEST item gap=%.1fm marked=%s ignored_after=%s why=%s" % [gap, marked, walked_on, why])
+	bait.queue_free()
 	var foe := _monster(map.cell_of(player.global_position) + Vector2i(2, 0), &"goblin")
 	foe.grudge = player
 	foe.state = Creature.S.HUNT
@@ -2128,7 +2155,7 @@ func _explore_test() -> void:
 	for f in 8:
 		await get_tree().physics_frame
 	var stopped_for_foe := not player.auto_explore.active
-	var fails := 0 if (moved > 0.3 and stopped_for_foe) else 1
+	var fails := 0 if (moved > 0.3 and stopped_for_foe and marked and gap < 2.0 and walked_on) else 1
 	if absf(Engine.time_scale - 1.0) > 0.01:
 		await get_tree().create_timer(0.4, true, false, true).timeout
 	print("EXPLORETEST moved=%.1fm stopped_on_foe=%s time_after=%.2f failed=%d" % [moved, stopped_for_foe, Engine.time_scale, fails])

@@ -2,8 +2,9 @@ class_name AutoExplore
 extends Node
 ## Safe frontier auto-exploration (docs/plan/09-auto-explore.md).
 ## X, G, the Explore button, or the wheel's Explore action runs to the nearest unexplored cell,
-## with the whole game sped up. Stops when a hostile monster or an item is in sight, on being
-## hurt, or when a menu opens.
+## with the whole game sped up. Stops when a hostile monster is in sight, on being hurt, or when
+## a menu opens. An item in sight is walked up to and marked; take it or leave it, it will not
+## stop you a second time.
 
 var player: Player
 const SPEED := 1.8         ## how fast the world goes while exploring
@@ -17,6 +18,7 @@ var _path := PackedVector2Array()
 var _path_i := 0
 var _repath := 0.0
 var _noted_items := {}
+var _item: Node3D          ## something seen that we are on the way over to
 
 
 func _init(p: Player = null) -> void:
@@ -43,6 +45,7 @@ func start() -> void:
 	_path = PackedVector2Array()
 	_path_i = 0
 	_repath = 0.0
+	_item = null
 	if not _plan_frontier():
 		if _at_stairs():
 			stop("floor explored — at the stairs")
@@ -90,13 +93,27 @@ func step(delta: float) -> void:
 	if danger != "":
 		stop(danger)
 		return
-	if going_to_stairs and _at_stairs():
+	if _item == null or not is_instance_valid(_item):
+		_item = _seen_item(player.world.map.cell_of(player.global_position))
+		if _item:
+			player.said.emit("something there: " + _name_of(_item))
+			_repath = 0.0
+			_path_i = _path.size()
+	if _item and _flat_sq(_item.global_position) < 1.7 * 1.7:
+		_arrive()
+		return
+	if going_to_stairs and _item == null and _at_stairs():
 		stop("at the stairs")
 		return
 	_repath -= delta
 	if _path_i >= _path.size() or _repath <= 0.0:
 		_repath = 0.6
-		if going_to_stairs:
+		if _item:
+			if not _plan_item():
+				_noted_items[_item.get_instance_id()] = true    # no way over to it: forget it
+				_item = null
+				return
+		elif going_to_stairs:
 			if not _plan_stairs():
 				stop("at the stairs" if _at_stairs() else "no path to stairs")
 				return
@@ -117,6 +134,59 @@ func step(delta: float) -> void:
 			player.velocity.z = flat.z
 
 
+## Beside the thing: turn to it, mark it, and hand back to the player.
+func _arrive() -> void:
+	var item := _item
+	_item = null
+	_noted_items[item.get_instance_id()] = true
+	var to := item.global_position - player.global_position
+	if Vector2(to.x, to.z).length() > 0.1:
+		player.rotation.y = atan2(-to.x, -to.z)
+	_mark(item)
+	Sfx.play(&"ui_pick", 0.0, 1.25)
+	stop("found %s — E to take it, X to walk on" % _name_of(item))
+
+
+## A gold arrow bobbing over a thing auto-explore has shown you.
+func _mark(item: Node3D) -> void:
+	if item.has_node(^"ExploreMark"):
+		return
+	var mark := Label3D.new()
+	mark.name = "ExploreMark"
+	mark.text = "▼"
+	mark.font = GameTheme.body(800)
+	mark.font_size = 72
+	mark.pixel_size = 0.0045
+	Look.lettering(mark)
+	mark.outline_size = 18
+	mark.outline_modulate = Color(0.08, 0.04, 0.0)
+	mark.modulate = Color("ffd24a")
+	mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	var base := 2.2 if item is Loot else 1.1
+	mark.position.y = base
+	item.add_child(mark)
+	var bob := mark.create_tween().set_loops()
+	bob.tween_property(mark, ^"position:y", base + 0.22, 0.5).set_trans(Tween.TRANS_SINE)
+	bob.tween_property(mark, ^"position:y", base, 0.5).set_trans(Tween.TRANS_SINE)
+
+
+func _plan_item() -> bool:
+	var w := player.world
+	_path = w.astar.get_point_path(w.map.cell_of(player.global_position), w.map.cell_of(_item.global_position), true)
+	if _path.is_empty() or _path_locked():
+		return false
+	if _path.size() == 1:
+		# in its cell already: close the last step straight
+		_path = PackedVector2Array([Vector2(_item.global_position.x - 0.5, _item.global_position.z - 0.5)])
+		_path_i = 0
+		return true
+	var end := Vector2(_item.global_position.x, _item.global_position.z)
+	if _path[-1].distance_to(end - Vector2(0.5, 0.5)) > 1.6:
+		return false
+	_path_i = 1
+	return true
+
+
 func _danger_check() -> String:
 	var w := player.world
 	var here: Vector2i = w.map.cell_of(player.global_position)
@@ -124,45 +194,31 @@ func _danger_check() -> String:
 		if c.alive() and c is Monster and not (c as Monster).disguised and c.hostile_to.has(&"player"):
 			if c._flat_dist(player.global_position) < 12.0 and w.line_of_sight(here, c.cell()):
 				return "spotted " + c.display_name
-	var seen := _seen_item(here)
-	if seen != "":
-		return seen
 	return ""
 
 
-## The nearest un-noted loot or settled pickup inside 12 m with a clear line.
-func _seen_item(here: Vector2i) -> String:
+## The nearest un-noted loot or settled pickup inside 12 m with a clear line, or null.
+func _seen_item(here: Vector2i) -> Node3D:
 	var w := player.world
-	var best := ""
-	var best_id := 0
+	var best: Node3D = null
 	var best_d := 12.0 * 12.0
-	for node in w.get_tree().get_nodes_in_group(&"loot"):
-		if not (node is Loot) or not is_instance_valid(node):
+	var seen: Array = w.get_tree().get_nodes_in_group(&"loot")
+	seen.append_array(w.get_tree().get_nodes_in_group(&"pickups"))
+	for node: Node in seen:
+		if not (node is Loot or node is Pickup) or not is_instance_valid(node) or _noted_items.has(node.get_instance_id()):
 			continue
-		if _noted_items.has(node.get_instance_id()):
+		if node is Pickup and ((node as Pickup).flying or (node as Pickup).heavy()):
 			continue
-		var loot := node as Loot
-		var d := _flat_sq(loot.global_position)
-		if d < best_d and w.line_of_sight(here, w.map.cell_of(loot.global_position)):
+		var at := (node as Node3D).global_position
+		var d := _flat_sq(at)
+		if d < best_d and w.line_of_sight(here, w.map.cell_of(at)):
 			best_d = d
-			best_id = node.get_instance_id()
-			best = "spotted " + _loot_name(loot)
-	for node in w.get_tree().get_nodes_in_group(&"pickups"):
-		if not (node is Pickup) or not is_instance_valid(node):
-			continue
-		if _noted_items.has(node.get_instance_id()):
-			continue
-		var pile := node as Pickup
-		if pile.flying:
-			continue
-		var d := _flat_sq(pile.global_position)
-		if d < best_d and w.line_of_sight(here, w.map.cell_of(pile.global_position)):
-			best_d = d
-			best_id = node.get_instance_id()
-			best = "spotted " + _pickup_name(pile)
-	if best_id != 0:
-		_noted_items[best_id] = true
+			best = node as Node3D
 	return best
+
+
+func _name_of(node: Node3D) -> String:
+	return _loot_name(node as Loot) if node is Loot else _pickup_name(node as Pickup)
 
 
 func _flat_sq(at: Vector3) -> float:
