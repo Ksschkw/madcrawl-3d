@@ -106,4 +106,6 @@ func _objective(p: Player) -> String:
 		return "FLOOR %d: the way out is open: reach the gold gate" % d
 	if p.keys > 0:
 		return "FLOOR %d: use your key on a vault, or go down" % d
+	if world.stair_guide and world.stair_guide.found:
+		return "FLOOR %d: stairs found: follow the light (G walks there)" % d
 	return "FLOOR %d: find the STAIRS DOWN (teal beam)" % d

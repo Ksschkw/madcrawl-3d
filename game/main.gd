@@ -17,6 +17,7 @@ var view: DungeonView
 var sim: GridSim
 var fov: Fov
 var astar: AStarGrid2D
+var stair_guide: StairGuide
 var player: Player
 var creatures: Array[Creature] = []
 var hud: Node
@@ -208,6 +209,9 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 	hud = HUD.new()
 	add_child(hud)
 	hud.setup(self)
+	stair_guide = StairGuide.new()
+	add_child(stair_guide)
+	stair_guide.setup(self)
 	mood = MoodDirector.new()
 	add_child(mood)
 	mood.setup(self)
@@ -309,6 +313,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_machine_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--exploretest"):
 		_explore_test.call_deferred()
+	elif OS.get_cmdline_user_args().has("--stairstest"):
+		_stairs_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--allytest"):
 		_ally_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--wheelshot"):
@@ -2311,6 +2317,7 @@ func _machine_test() -> void:
 func _explore_test() -> void:
 	for f in 10:
 		await get_tree().process_frame
+	_clear_monsters()     # a stray rat in sight stops the walk, which is not what is on trial
 	var start_pos := player.global_position
 	player.auto_explore.start()
 	for f in 60:
@@ -2358,6 +2365,83 @@ func _explore_test() -> void:
 	if absf(Engine.time_scale - 1.0) > 0.01:
 		await get_tree().create_timer(0.4, true, false, true).timeout
 	print("EXPLORETEST moved=%.1fm stopped_on_foe=%s time_after=%.2f failed=%d" % [moved, stopped_for_foe, Engine.time_scale, fails])
+	get_tree().quit(1 if fails > 0 else 0)
+
+
+func _clear_monsters() -> void:
+	for c in creatures.duplicate():
+		if c != player:
+			remove_creature(c)
+
+
+## Walk the floor for a while (counting snags), then find the stairs and walk to them.
+func _stairs_test() -> void:
+	for f in 10:
+		await get_tree().process_frame
+	var ex := player.auto_explore
+	var snags := 0
+	var last := 0
+	var reasons := {}
+	var began: int = hud.explored.cells.size()
+	for f in 60 * 45:
+		_clear_monsters()
+		player.hp = player.max_hp
+		if not ex.active:
+			for other: Node in get_tree().get_nodes_in_group(&"loot") + get_tree().get_nodes_in_group(&"pickups"):
+				other.queue_free()
+			if ex.reason != "":
+				reasons[ex.reason] = int(reasons.get(ex.reason, 0)) + 1
+			ex.start()
+			last = 0
+		await get_tree().physics_frame
+		if ex._snags > last:
+			snags += ex._snags - last
+			print("STAIRSTEST snag at %s -> %s" % [map.cell_of(player.global_position), ex._goal])
+		last = ex._snags
+	ex.stop("")
+	print("STAIRSTEST explored %d->%d cells, snags=%d stops=%s" % [began, hud.explored.cells.size(), snags, reasons])
+	var exit := map.exit
+	var graph := WalkGraph.new(self)
+	var t0 := Time.get_ticks_usec()
+	graph.flood(exit, true, true, true)
+	var cold := (Time.get_ticks_usec() - t0) / 1000.0
+	t0 = Time.get_ticks_usec()
+	graph.flood(exit, true, true, true)
+	var warm := (Time.get_ticks_usec() - t0) / 1000.0
+	print("STAIRSTEST flood cold=%.1fms warm=%.1fms reachable=%s" % [cold, warm, graph.reach(map.cell_of(player.global_position))])
+	hud.explored._known[exit.y * map.w + exit.x] = 1
+	var shots := DisplayServer.get_name() != "headless"
+	var waited := 0.0
+	while not stair_guide.found and waited < 6.0:
+		await get_tree().create_timer(0.1, true, false, true).timeout
+		waited += 0.1
+	if shots:
+		await get_tree().create_timer(0.7, true, false, true).timeout
+		get_viewport().get_texture().get_image().save_png("user://shots/stairs_reveal.png")
+		await get_tree().create_timer(3.5, true, false, true).timeout
+		get_viewport().get_texture().get_image().save_png("user://shots/stairs_trail.png")
+	else:
+		await get_tree().create_timer(1.5, true, false, true).timeout
+	print("STAIRSTEST found=%s route_points=%d length=%.0fm locked_on_way=%s" % [stair_guide.found, stair_guide._route.size(), stair_guide._length, stair_guide._locked])
+	var tries := 0
+	var arrived := false
+	var frames := 0
+	while frames < 60 * 60 and not arrived and tries < 12:
+		_clear_monsters()
+		player.hp = player.max_hp
+		if not ex.active:
+			if ex.reason != "":
+				print("STAIRSTEST go stopped: %s" % ex.reason)
+			for other: Node in get_tree().get_nodes_in_group(&"loot") + get_tree().get_nodes_in_group(&"pickups"):
+				other.queue_free()
+			ex.go_stairs()
+			tries += 1
+		await get_tree().physics_frame
+		frames += 1
+		arrived = ex._at_stairs()
+	var gap := Vector2(player.global_position.x - map.world_of(exit).x, player.global_position.z - map.world_of(exit).z).length()
+	var fails := 0 if (stair_guide.found and arrived) else 1
+	print("STAIRSTEST arrived=%s gap=%.1fm tries=%d failed=%d" % [arrived, gap, tries, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
 

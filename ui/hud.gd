@@ -31,7 +31,7 @@ void fragment() {
 const CONTROLS := [["WASD", "walk (Shift runs, Space jumps)"], ["Left click", "swing (hold for heavy)"],
 	["Right click", "guard / parry / off-hand"], ["Q", "kick (foes, crates, doors)"], ["Ctrl / C", "dodge roll + counter"],
 	["Z / MMB", "lock on (flick switches)"], ["E", "take, buy, talk, use, stairs"], ["R", "steal from shop pedestal"],
-	["1-4", "quick slots"], ["Tab", "radial item/action wheel"], ["X / G", "auto-explore floor"],
+	["1-4", "quick slots"], ["Tab", "radial item/action wheel"], ["X", "auto-explore floor"], ["G", "walk to the stairs once found"],
 	["I", "your pack"], ["K", "Memories (skill tree)"], ["F", "throw torch / off-hand"],
 	["M", "full dungeon map"], ["L", "full adventure log"], ["H", "hide / show controls"], ["Esc", "pause menu & map"],
 	["F5 / P", "first / third person"]]
@@ -967,12 +967,17 @@ func _process(delta: float) -> void:
 	_place_objective(real)
 	if _explore_btn and p.auto_explore:
 		var walking := p.auto_explore.active
-		var label := "Stop (X)" if walking else "Explore (X)"
+		var asking := p.auto_explore.asking()
+		var label := "Stop (X)" if walking else ("To stairs (X)" if asking else "Explore (X)")
 		if _explore_btn.text != label:
 			_explore_btn.text = label
 		if _explore_banner:
-			_explore_banner.visible = walking and not SpellCircle.showing() and p.hp > 0.0
-			_explore_banner.heading = "TO THE STAIRS" if p.auto_explore.going_to_stairs else "EXPLORING"
+			_explore_banner.visible = (walking or asking) and not SpellCircle.showing() and p.hp > 0.0
+			_explore_banner.asking = asking
+			if asking:
+				_explore_banner.heading = "X AGAIN: THE STAIRS"
+			else:
+				_explore_banner.heading = "TO THE STAIRS" if p.auto_explore.going_to_stairs else "EXPLORING"
 	# a conjured menu is in the world: the flat screen gets out of its way
 	root.modulate.a = move_toward(root.modulate.a, 0.0 if SpellCircle.showing() else 1.0, real * 6.0)
 	_vig.set_shader_parameter(&"hurt", p.hurt_flash() * 2.5 + (0.25 if p.hp < p.max_hp * 0.3 else 0.0))

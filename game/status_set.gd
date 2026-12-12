@@ -59,6 +59,15 @@ func remove(id: StringName) -> void:
 	_tell(&"status_ended", id)
 
 
+## Take `secs` off a timed status, ending it if nothing is left.
+func shorten(id: StringName, secs: float) -> void:
+	if not active.has(id):
+		return
+	active[id].t -= secs
+	if active[id].t <= 0.0001:
+		remove(id)
+
+
 func clear() -> void:
 	for id: StringName in active.keys():
 		remove(id)

@@ -1,14 +1,17 @@
 class_name AutoExplore
 extends Node
 ## Safe frontier auto-exploration (docs/plan/09-auto-explore.md).
-## X, G, the Explore button, or the wheel's Explore action runs to the nearest unexplored cell,
+## X, the Explore button, or the wheel's Explore action runs to the nearest unexplored cell,
 ## with the whole game sped up. Stops when a hostile monster is in sight, on being hurt, or when
 ## a menu opens. An item in sight is walked up to and marked; take it or leave it, it will not
-## stop you a second time.
+## stop you a second time. With nowhere left to explore and the stairs found, it asks for X once
+## more and then walks to them; G walks there at any time once they have been seen.
 
 var player: Player
 const SPEED := 1.8         ## how fast the world goes while exploring
 const RUN := 1.55          ## and you run, as when sprinting
+const ASK_MS := 8000       ## how long "press X again" waits for the second press
+const AT_STAIRS := 2.2     ## near enough: a step closer and the light would take you down
 
 var active := false
 var _hp_was := 0.0
@@ -19,6 +22,13 @@ var _path_i := 0
 var _repath := 0.0
 var _noted_items := {}
 var _item: Node3D          ## something seen that we are on the way over to
+var _graph: WalkGraph
+var _goal := Vector2i(-1, -1)   ## the unexplored cell being walked to
+var _done := {}            ## goals reached, which are not worth a second walk
+var _asking_until := 0
+var _watch := Vector3.ZERO      ## where we were half a second ago
+var _watch_t := 0.0
+var _snags := 0
 
 
 func _init(p: Player = null) -> void:
@@ -32,33 +42,94 @@ func toggle() -> void:
 		start()
 
 
+## True while "press X again for the stairs" is on the table.
+func asking() -> bool:
+	return not active and Time.get_ticks_msec() < _asking_until
+
+
+func stairs_found() -> bool:
+	var w := player.world
+	var explored: Explored = w.hud.get(&"explored") as Explored if w and w.get(&"hud") else null
+	return explored != null and explored.has(w.map.exit)
+
+
 func start() -> void:
-	if player == null or player.hp <= 0.0 or player.world == null:
+	var yes := asking()
+	if not _ready_to_walk():
 		return
+	if not _plan_frontier():
+		if yes and _plan_stairs():
+			going_to_stairs = true
+		else:
+			_nothing_left()
+			return
+	_set_off()
+
+
+## G: straight to the stairs, once you have seen them.
+func go_stairs() -> void:
+	if active and going_to_stairs:
+		stop("paused")
+		return
+	if player == null or player.world == null:
+		return
+	if not stairs_found():
+		player.said.emit("You have not found the stairs yet.")
+		return
+	stop("")
+	if not _ready_to_walk():
+		return
+	if _at_stairs():
+		stop("already at the stairs")
+		return
+	if not _plan_stairs():
+		stop(_nowhere())
+		return
+	going_to_stairs = true
+	_set_off()
+
+
+func _ready_to_walk() -> bool:
+	if player == null or player.hp <= 0.0 or player.world == null:
+		return false
 	var stop_why := _danger_check()
 	if stop_why != "":
 		player.said.emit(stop_why)
-		return
+		return false
+	if _graph == null:
+		_graph = WalkGraph.new(player.world)
+	_graph.forget()
 	active = true
 	going_to_stairs = false
 	reason = ""
+	_asking_until = 0
 	_path = PackedVector2Array()
 	_path_i = 0
 	_repath = 0.0
 	_item = null
-	if not _plan_frontier():
-		if _at_stairs():
-			stop("floor explored — at the stairs")
-			return
-		if _plan_stairs():
-			going_to_stairs = true
-			_repath = 0.6
-			player.said.emit("nowhere left — heading to stairs")
-		else:
-			stop(_nowhere())
-			return
+	_goal = Vector2i(-1, -1)
+	_snags = 0
+	_watch_t = 0.0
+	_watch = player.global_position
+	return true
+
+
+func _set_off() -> void:
+	_repath = 0.6
 	_hp_was = player.hp
 	Clock.want(&"explore", SPEED, 0.15)
+
+
+## Nothing unexplored is left: say so, and offer the stairs.
+func _nothing_left() -> void:
+	if _at_stairs():
+		stop("floor explored — at the stairs")
+	elif stairs_found() and _plan_stairs():
+		stop("")
+		_asking_until = Time.get_ticks_msec() + ASK_MS
+		player.said.emit("Nowhere left to explore. Press X again to go to the stairs.")
+	else:
+		stop(_nowhere())
 
 
 func stop(why := "") -> void:
@@ -107,7 +178,7 @@ func step(delta: float) -> void:
 		return
 	_repath -= delta
 	if _path_i >= _path.size() or _repath <= 0.0:
-		_repath = 0.6
+		_repath = 0.8
 		if _item:
 			if not _plan_item():
 				_noted_items[_item.get_instance_id()] = true    # no way over to it: forget it
@@ -118,20 +189,63 @@ func step(delta: float) -> void:
 				stop("at the stairs" if _at_stairs() else "no path to stairs")
 				return
 		elif not _plan_frontier():
-			stop("floor explored — press X for stairs")
+			_nothing_left()
 			return
 	if _path_i < _path.size():
 		var wp := Vector3(_path[_path_i].x + 0.5, player.global_position.y, _path[_path_i].y + 0.5)
 		var to := wp - player.global_position
 		to.y = 0.0
-		if to.length() < 0.8:
+		if to.length() < 0.5:
 			_path_i += 1
+			if _path_i >= _path.size() and _item == null and not going_to_stairs:
+				_done[_goal] = true
 		else:
 			player.rotation.y = lerp_angle(player.rotation.y, atan2(-to.x, -to.z), minf(1.0, delta * 12.0))
 			var spd := player.walk_speed * RUN * player.statuses.mod(&"speed")
 			var flat := to.normalized() * spd
 			player.velocity.x = flat.x
 			player.velocity.z = flat.z
+			_watch_step(delta, spd)
+
+
+## Half a second of walking that went nowhere means something is in the way.
+func _watch_step(delta: float, spd: float) -> void:
+	if spd < 1.0:
+		_watch_t = 0.0
+		return
+	_watch_t += delta
+	if _watch_t < 0.5:
+		return
+	var gone := Vector2(player.global_position.x - _watch.x, player.global_position.z - _watch.z).length()
+	_watch_t = 0.0
+	_watch = player.global_position
+	if gone > 0.7:
+		return
+	_snagged()
+
+
+## First a hop, then a way round, and after enough of those, an honest "no".
+func _snagged() -> void:
+	_snags += 1
+	if _snags == 1:
+		if player.is_on_floor():
+			player.velocity.y = 4.6
+		return
+	if _snags >= 7:
+		stop("something is in the way — step round it, then press X")
+		return
+	var here: Vector2i = player.world.map.cell_of(player.global_position)
+	var i := _path_i
+	while i < _path.size() - 1 and Vector2i(_path[i]) == here:
+		i += 1
+	if i < _path.size():
+		var c := Vector2i(_path[i])
+		if c == _goal:
+			_done[c] = true
+			_goal = Vector2i(-1, -1)
+		if c != player.world.map.exit:
+			_graph.bump(c)
+	_repath = 0.0
 
 
 ## Beside the thing: turn to it, mark it, and hand back to the player.
@@ -172,19 +286,58 @@ func _mark(item: Node3D) -> void:
 
 func _plan_item() -> bool:
 	var w := player.world
-	_path = w.astar.get_point_path(w.map.cell_of(player.global_position), w.map.cell_of(_item.global_position), true)
-	if _path.is_empty() or _path_locked():
-		return false
-	if _path.size() == 1:
-		# in its cell already: close the last step straight
-		_path = PackedVector2Array([Vector2(_item.global_position.x - 0.5, _item.global_position.z - 0.5)])
-		_path_i = 0
+	var from: Vector2i = w.map.cell_of(player.global_position)
+	var at := _item.global_position
+	var to: Vector2i = w.map.cell_of(at)
+	var near := func(c: Vector2i) -> bool: return Vector2(c.x + 0.5 - at.x, c.y + 0.5 - at.z).length() < 1.5
+	for strict: bool in [true, false]:
+		var hit := _graph.flood(from, true, strict, false, near)
+		if hit.x < 0:
+			continue
+		_path = _graph.path(hit)
+		if w.map.walkable(to):
+			_path.append(Vector2(at.x - 0.5, at.z - 0.5))     # the last step, straight to it
+		_path_i = mini(1, _path.size() - 1)
 		return true
-	var end := Vector2(_item.global_position.x, _item.global_position.z)
-	if _path[-1].distance_to(end - Vector2(0.5, 0.5)) > 1.6:
+	return false
+
+
+## The walk to the nearest cell you have not seen. Keeps the one in hand while it still is one.
+func _plan_frontier() -> bool:
+	var w := player.world
+	var explored: Explored = w.hud.get(&"explored") as Explored
+	if explored == null:
 		return false
-	_path_i = 1
-	return true
+	var from: Vector2i = w.map.cell_of(player.global_position)
+	var fresh := func(c: Vector2i) -> bool:
+		return c != from and not explored.has(c) and not _done.has(c) \
+			and not w.sim.is_burning(c) and w.sim.gas_at(c) < 0.2
+	var keep: bool = _goal.x >= 0 and fresh.call(_goal)
+	var goal := _goal
+	var wanted := func(c: Vector2i) -> bool: return c == goal
+	for strict: bool in [true, false]:
+		var hit := Vector2i(-1, -1)
+		if keep:
+			hit = _graph.flood(from, true, strict, false, wanted)
+		if hit.x < 0:
+			hit = _graph.flood(from, true, strict, false, fresh)
+		if hit.x < 0:
+			continue
+		_goal = hit
+		_path = _graph.path(hit)
+		_path_i = 1
+		return true
+	return false
+
+
+## Why there is nowhere left to walk to, said truthfully.
+func _nowhere() -> String:
+	var w := player.world
+	_graph.flood(w.map.cell_of(player.global_position), false, false)
+	for pt: Vector2 in _graph.path(w.map.exit):
+		if _graph.locked(Vector2i(pt)):
+			return "the way to the stairs is locked — find the key"
+	return "nothing left within reach"
 
 
 func _danger_check() -> String:
@@ -242,63 +395,12 @@ func _pickup_name(pile: Pickup) -> String:
 	return String(pile.kind).capitalize()
 
 
-func _plan_frontier() -> bool:
-	var w := player.world
-	var map: DungeonMap = w.map
-	var explored: Explored = w.hud.get(&"explored") as Explored
-	var from := map.cell_of(player.global_position)
-	var found: Array = []       # [distance squared, cell], every unexplored cell beside known ground
-	if explored:
-		for y in range(1, map.h - 1):
-			for x in range(1, map.w - 1):
-				var c := Vector2i(x, y)
-				if not map.walkable(c) or _door_locked(c):
-					continue
-				if explored.has(c):
-					continue
-				# candidate unexplored walkable cell adjacent to an explored cell
-				var near_known := false
-				for off: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-					var nb := c + off
-					if explored.has(nb) and not _door_locked(nb):
-						near_known = true
-						break
-				if near_known and not w.sim.is_burning(c) and w.sim.gas_at(c) < 0.2:
-					found.append([Vector2(from).distance_squared_to(Vector2(c)), c])
-	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	# the nearest one may sit behind a locked door or out of reach: go down the list
-	for f: Array in found:
-		_path = w.astar.get_point_path(from, f[1], true)
-		if _path.size() > 1 and not _path_locked():
-			_path_i = 1
-			return true
-	return false
-
-
-func _path_locked() -> bool:
-	for pt: Vector2 in _path:
-		if _door_locked(Vector2i(pt)):
-			return true
-	return false
-
-
-## Why there is nowhere left to walk to, said truthfully.
-func _nowhere() -> String:
-	var w := player.world
-	var path: PackedVector2Array = w.astar.get_point_path(w.map.cell_of(player.global_position), w.map.exit, true)
-	for pt: Vector2 in path:
-		if _door_locked(Vector2i(pt)):
-			return "the way to the stairs is locked — find the key"
-	return "nothing left within reach"
-
-
 func _at_stairs() -> bool:
 	var w := player.world
 	if w == null or w.map == null:
 		return false
 	var st: Vector3 = w.map.world_of(w.map.exit)
-	var d := Vector2(player.global_position.x - st.x, player.global_position.z - st.z).length()
-	return d <= 1.8
+	return Vector2(player.global_position.x - st.x, player.global_position.z - st.z).length() <= AT_STAIRS
 
 
 func _plan_stairs() -> bool:
@@ -306,19 +408,11 @@ func _plan_stairs() -> bool:
 	if w == null or w.map == null:
 		return false
 	var from: Vector2i = w.map.cell_of(player.global_position)
-	_path = w.astar.get_point_path(from, w.map.exit, true)
-	if _path.size() <= 1:
-		return false
-	for pt: Vector2 in _path:
-		if _door_locked(Vector2i(pt)):
-			return false
-	_path_i = 1
-	return true
-
-
-func _door_locked(c: Vector2i) -> bool:
-	var w := player.world
-	if w and w.get(&"view") and w.view.doors.has(c):
-		var dp: Node3D = w.view.doors[c]
-		return is_instance_valid(dp) and bool(dp.get_meta(&"locked", false))
+	var exit: Vector2i = w.map.exit
+	var there := func(c: Vector2i) -> bool: return c == exit
+	for strict: bool in [true, false]:
+		if _graph.flood(from, true, strict, false, there).x >= 0:
+			_path = _graph.path(exit)
+			_path_i = 1
+			return _path.size() > 1
 	return false

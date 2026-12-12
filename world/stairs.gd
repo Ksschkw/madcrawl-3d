@@ -9,6 +9,8 @@ var down := true
 var interact_reach := 5.0
 var locked := false
 var _portal: MeshInstance3D
+var _beam: MeshInstance3D
+var _light: OmniLight3D
 var _t := 0.0
 var _ready_to_go := 0.0
 
@@ -68,6 +70,7 @@ func _ready() -> void:
 	m.cap_bottom = false
 	m.radial_segments = 14
 	var beam := MeshInstance3D.new()
+	_beam = beam
 	beam.mesh = m
 	var bm := StandardMaterial3D.new()
 	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -80,6 +83,7 @@ func _ready() -> void:
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(beam)
 	var l := OmniLight3D.new()
+	_light = l
 	l.light_color = glow
 	l.light_energy = 2.2
 	l.omni_range = 13.0
@@ -107,6 +111,38 @@ func _ready() -> void:
 		cs.position = Vector3(s * 1.55, 2.5, 0)
 		body.add_child(cs)
 	add_child(body)
+
+
+## Found: the beam swells, the light leaps and rings roll out across the floor.
+func flare() -> void:
+	var glow := Color(0.35, 1.0, 0.75) if down else Color(1.0, 0.85, 0.35)
+	var tw := create_tween().set_ignore_time_scale(true)
+	tw.tween_property(_beam, ^"scale", Vector3(2.8, 1.0, 2.8), 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_light, ^"light_energy", 7.0, 0.2)
+	tw.tween_property(_beam, ^"scale", Vector3.ONE, 1.8).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(_light, ^"light_energy", 2.2, 1.8)
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.9
+	torus.outer_radius = 1.0
+	for i in 3:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(glow, 0.8)
+		var ring := MeshInstance3D.new()
+		ring.mesh = torus
+		ring.material_override = mat
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position.y = 0.7
+		ring.visible = false
+		add_child(ring)
+		var out := ring.create_tween().set_ignore_time_scale(true)
+		out.tween_interval(0.05 + i * 0.3)
+		out.tween_callback(ring.show)
+		out.tween_property(ring, ^"scale", Vector3(11.0, 2.0, 11.0), 1.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		out.parallel().tween_property(mat, ^"albedo_color:a", 0.0, 1.3)
+		out.tween_callback(ring.queue_free)
 
 
 func _process(delta: float) -> void:

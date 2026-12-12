@@ -72,7 +72,8 @@ const LOCK_RANGE := 15.0
 const AUTO_LOCK_NEAR := 5.0    ## an enemy this close is locked on to by itself
 const AUTO_LOCK_FAR := 8.0     ## and let go past this
 
-const EYE_Y := 1.6     ## where the head sits (player.tscn)
+const EYE_Y := 1.6
+const JUMP_DOUSE := 1.5   ## seconds of burning each jump takes off     ## where the head sits (player.tscn)
 var _hover := 0.0
 @onready var head: Node3D = $Head
 @onready var cam: Camera3D = $Head/Camera
@@ -1099,8 +1100,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_K:
 				open_skills()
 				get_viewport().set_input_as_handled()
-			KEY_X, KEY_G:
+			KEY_X:
 				toggle_explore()
+				get_viewport().set_input_as_handled()
+			KEY_G:
+				if auto_explore:
+					auto_explore.go_stairs()
 				get_viewport().set_input_as_handled()
 			KEY_R:
 				if focus and is_instance_valid(focus) and focus.has_method(&"steal"):
@@ -1216,6 +1221,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = 4.6
 			Sfx.play(&"jump")
 			_spend_breath(12.0)
+			_beat_flames()
 	if _dodge_t > 0.0:
 		# rolling: a fast, committed slide that eases out
 		_dodge_t -= delta
@@ -1945,6 +1951,16 @@ func _use() -> void:
 
 ## One key per item for now: drink it if it can be drunk, otherwise throw it. (The radial
 ## menu will offer every use: docs/plan/02.)
+## A jump knocks some of the fire off you.
+func _beat_flames() -> void:
+	if not statuses.has(&"burning"):
+		return
+	statuses.shorten(&"burning", JUMP_DOUSE)
+	_splash(Color("8a817c"))
+	Sfx.play(&"splash", -12.0, 1.8)
+	said.emit("You beat the flames out!" if not statuses.has(&"burning") else "The jump knocks back the flames.")
+
+
 func _splash(col: Color) -> void:
 	var p := Runics.sparks(col, 36, 0.9)
 	p.one_shot = true
