@@ -162,8 +162,8 @@ const ALL := {
 		"out_s": 0.2,
 		"ignore_scale": true,
 		"knobs": {
-			"desat": 0.4,
-			"vignette": 0.6,
+			"desat": 0.12,
+			"vignette": 0.3,
 			"wobble": 0.05,
 		},
 	},

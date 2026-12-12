@@ -721,9 +721,9 @@ func _controls_card() -> InkPanel:
 		var pm := preload("res://ui/pause_menu.gd").new()
 		pm.setup(world, self)
 		pause_spell = SpellCircle.new()
-		pause_spell.setup(pm, Vector2i(920, 820), false, 0.08)
+		pause_spell.setup(pm, Vector2i(1000, 1000), true, 0.08)
 		pause_spell.pause_world = true
-		pause_spell.fill = 0.72
+		pause_spell.fill = 0.82
 		world.player.cam.add_child(pause_spell)
 	return p
 

@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--pauseshot"):
+		_pauseshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--logshot"):
 		_logshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--runetest"):
@@ -713,6 +715,36 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --path . -- --pauseshot   (the round pause menu: open, pointed at, help, closed)
+func _pauseshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+	await wait.call(1.5)
+	hud.pause_spell.open()
+	await wait.call(1.2)
+	var menu: PauseMenu = hud.pause_spell.content
+	menu._hover = menu.wedge_at(PauseMenu.MID + Vector2(0, -320))
+	await wait.call(0.4)
+	_save_shot("user://shots/pause.png")
+	var top: int = menu._hover
+	var right := menu.wedge_at(PauseMenu.MID + Vector2(320, 0))
+	menu.press(5)
+	var asked: bool = menu._sure == 5 and hud.pause_spell.is_open
+	await wait.call(0.3)
+	_save_shot("user://shots/pause_sure.png")
+	menu.press(4)
+	await wait.call(0.4)
+	_save_shot("user://shots/pause_help.png")
+	menu._show_help(false)
+	menu.press(0)
+	await wait.call(0.6)
+	var ok: bool = top == 0 and right == 2 and asked and not hud.pause_spell.is_open and not get_tree().paused
+	print("PAUSESHOT top=%d right=%d asked=%s closed=%s %s" % [top, right, asked, not hud.pause_spell.is_open, "ok" if ok else "FAILED"])
 	get_tree().quit()
 
 

@@ -1,33 +1,60 @@
 class_name PauseMenu
 extends Control
-## Pause menu opened with Esc during gameplay: freezes the world and offers quick access to
-## the full map, Knight's Memory, Pack, expanded Help/Controls, Restart Run, or Return to Camp.
+## Pause, opened with Esc: the world stops and a round dial is conjured. Eight things to do sit
+## round its rim as wedges, each with its sign; the middle says where you are and what the
+## pointed-at wedge does. Help is written inside the same circle.
 
 signal wants_close
 
+const MID := Vector2(500, 500)
+const INNER := 196.0
+const OUTER := 452.0
+const GAP := 0.028
+
 var world: Node
 var hud: Node
-var _info_lbl: Label
-var _menu_box: VBoxContainer
-var _help_box: VBoxContainer
-var _help_grid: GridContainer
+var _info := ""
+var _hover := -1
+var _lift := PackedFloat32Array()
+var _sure := -1            ## a wedge asking to be clicked again before it throws the run away
+var _help := false
+var _help_box: Control
+var _t := 0.0
+var _items: Array[Dictionary] = []
 
 
 func setup(w: Node, h: Node) -> void:
 	world = w
 	hud = h
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_build_ui()
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_items = [
+		_item("Resume", &"eye", "Esc", "Back into the dark.", func() -> void: wants_close.emit()),
+		_item("Map", &"scroll", "M", "The whole floor, as far as you have seen it.", _open_full_map),
+		_item("Memories", &"rune", "K", "The Knight's skills.", _open_skills),
+		_item("Pack", &"pack", "I", "What you carry and wear.", _open_pack),
+		_item("Help", &"unknown", "H", "Every key and what it does.", func() -> void: _show_help(true)),
+		_item("Restart", &"skull", "", "Give up this run and start again from floor 1.", _restart_run, true),
+		_item("Leave Lab" if Lab.active else "Test Lab", &"potion", "", "A safe room with everything in it.", _lab),
+		_item("Camp", &"sunshard", "", "Leave the dungeon for the camp.", _return_camp, true),
+	]
+	_lift.resize(_items.size())
+	_build_help()
+
+
+static func _item(title: String, icon: StringName, key: String, note: String, then: Callable, risky := false) -> Dictionary:
+	return {"title": title, "icon": icon, "key": key, "note": note, "then": then, "risky": risky}
 
 
 func opened() -> void:
 	_show_help(false)
-	if _info_lbl and world and world.player:
-		var lvl := int(world.player.xp_sys.level) if world.player.xp_sys else 1
-		_info_lbl.text = "Floor %d   •   HP %d/%d   •   Gold %d   •   Memory %d" % [
-			int(world.depth), ceili(world.player.hp), ceili(world.player.max_hp),
-			int(world.player.gold), lvl
-		]
+	_hover = -1
+	_sure = -1
+	_lift.fill(0.0)
+	if world and world.player:
+		var p: Player = world.player
+		var lvl := int(p.xp_sys.level) if p.xp_sys else 1
+		_info = "Floor %d  ·  %d / %d health\n%d gold  ·  memory %d" % [int(world.depth), ceili(p.hp), ceili(p.max_hp), int(p.gold), lvl]
 
 
 func raw_input(event: InputEvent) -> bool:
@@ -35,7 +62,7 @@ func raw_input(event: InputEvent) -> bool:
 		return false
 	match (event as InputEventKey).physical_keycode:
 		KEY_ESCAPE:
-			if _help_box and _help_box.visible:
+			if _help:
 				_show_help(false)
 			else:
 				wants_close.emit()
@@ -50,101 +77,147 @@ func raw_input(event: InputEvent) -> bool:
 			_open_pack()
 			return true
 		KEY_H:
-			_show_help(not (_help_box and _help_box.visible))
+			_show_help(not _help)
 			return true
 	return false
 
 
-func _build_ui() -> void:
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side: String in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 90)
-	for side: String in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 64)
-	add_child(margin)
+## Which wedge a point of the dial is over: the first is at the top, then clockwise.
+func wedge_at(at: Vector2) -> int:
+	var from := at - MID
+	var d := from.length()
+	if _help or d < INNER or d > OUTER + 24.0:
+		return -1
+	var turn := TAU / _items.size()
+	return int(floor(wrapf(from.angle() + PI * 0.5 + turn * 0.5, 0.0, TAU) / turn))
 
-	var col := VBoxContainer.new()
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override(&"separation", 12)
-	margin.add_child(col)
 
-	var title := GameTheme.label("PAUSED", &"Title54")
-	title.add_theme_color_override(&"font_color", GameTheme.TORCH)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var now := wedge_at((event as InputEventMouseMotion).position)
+		if now != _hover:
+			_hover = now
+			_sure = -1
+			if now >= 0:
+				Sfx.play(&"ui_pick", -12.0, 1.5)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _help:
+			if (event.position as Vector2).distance_to(MID + Vector2(0, 340)) < 80.0:
+				_show_help(false)
+			return
+		press(wedge_at(event.position))
 
-	_info_lbl = GameTheme.label("", &"Bold")
-	_info_lbl.add_theme_color_override(&"font_color", GameTheme.RUNE)
-	_info_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_info_lbl)
 
-	col.add_child(HSeparator.new())
+## Does what wedge `i` says. The ones that lose the run ask once first.
+func press(i: int) -> void:
+	if i < 0:
+		return
+	if _items[i].risky and _sure != i:
+		_sure = i
+		_hover = i
+		Sfx.play(&"bump", -6.0, 0.9)
+		return
+	_sure = -1
+	Sfx.play(&"ui_pick", -3.0, 1.1)
+	(_items[i].then as Callable).call()
 
-	_menu_box = VBoxContainer.new()
-	_menu_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_menu_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_menu_box.add_theme_constant_override(&"separation", 10)
-	col.add_child(_menu_box)
 
-	var entries: Array[Array] = [
-		["Resume Adventure   [Esc]", func() -> void: wants_close.emit()],
-		["View Full Map   [M]", _open_full_map],
-		["Knight's Memory (Skills)   [K]", _open_skills],
-		["Pack & Gear   [I]", _open_pack],
-		["Controls & Help   [H]", func() -> void: _show_help(true)],
-		["Restart Run", _restart_run],
-		["Leave the Test Lab" if Lab.active else "Test Lab", _lab],
-		["Return to Camp", _return_camp],
-	]
-	for item: Array in entries:
-		var b := Button.new()
-		b.text = String(item[0])
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(420, 48)
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		b.add_theme_font_size_override(&"font_size", 21)
-		b.pressed.connect(item[1] as Callable)
-		_menu_box.add_child(b)
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	var real := delta / maxf(Engine.time_scale, 0.01)
+	_t += real
+	for i in _items.size():
+		_lift[i] = move_toward(_lift[i], 1.0 if i == _hover else 0.0, real * 7.0)
+	queue_redraw()
 
-	_help_box = VBoxContainer.new()
+
+func _draw() -> void:
+	draw_circle(MID, 484.0, Color("0d0a11", 0.95), true, -1.0, true)
+	draw_arc(MID, 484.0, 0, TAU, 128, MapArt.BRASS, 7.0, true)
+	draw_arc(MID, 468.0, 0, TAU, 128, Color(MapArt.BRASS, 0.35), 2.0, true)
+	for i in 72:
+		var dir := Vector2.from_angle(TAU * i / 72.0 + _t * 0.05)
+		draw_line(MID + dir * 468.0, MID + dir * (458.0 if i % 6 == 0 else 463.0), Color(MapArt.BRASS, 0.6), 2.0, true)
+	if _help:
+		_draw_back()
+		return
+	var turn := TAU / _items.size()
+	for i in _items.size():
+		var it := _items[i]
+		var mid := -PI * 0.5 + turn * i
+		var lift := ease(_lift[i], 0.4)
+		var asking := _sure == i
+		var out := OUTER - 8.0 + lift * 14.0
+		var from := mid - turn * 0.5 + GAP
+		var to := mid + turn * 0.5 - GAP
+		var shape := PackedVector2Array()
+		for k in 17:
+			shape.append(MID + Vector2.from_angle(lerpf(from, to, k / 16.0)) * out)
+		for k in 17:
+			shape.append(MID + Vector2.from_angle(lerpf(to, from, k / 16.0)) * INNER)
+		var face := Color("241a2c").lerp(Color("8a5c14"), lift * 0.75)
+		if asking:
+			face = Color("7a2018")
+		draw_colored_polygon(shape, face)
+		shape.append(shape[0])
+		draw_polyline(shape, MapArt.BRASS.lerp(Color("fff1d6"), lift), 2.0 + lift * 2.5, true)
+		var at := MID + Vector2.from_angle(mid) * (lerpf(INNER, out, 0.52))
+		var s := 68.0 + lift * 16.0
+		draw_texture_rect(GameTheme.icon(it.icon), Rect2(at - Vector2(s * 0.5, s * 0.82), Vector2(s, s)), false, Color("fff1d6"))
+		_centred(GameTheme.TITLE, "SURE?" if asking else String(it.title).to_upper(), at + Vector2(0, 40), 34, Color("fff1d6"))
+		if it.key != "":
+			_centred(GameTheme.body(800), "[%s]" % it.key, at + Vector2(0, 64), 18, Color("e8c878", 0.8))
+
+	draw_circle(MID, INNER - 16.0, Color("17121d"), true, -1.0, true)
+	draw_arc(MID, INNER - 16.0, 0, TAU, 96, MapArt.BRASS, 3.0, true)
+	draw_arc(MID, INNER - 26.0, -_t * 0.4, -_t * 0.4 + PI * 0.6, 24, Color(MapArt.BRASS, 0.5), 2.0, true)
+	draw_arc(MID, INNER - 26.0, -_t * 0.4 + PI, -_t * 0.4 + PI * 1.6, 24, Color(MapArt.BRASS, 0.5), 2.0, true)
+	_centred(GameTheme.TITLE, "PAUSED" if _hover < 0 else String(_items[_hover].title).to_upper(), MID + Vector2(0, -44), 56, GameTheme.TORCH)
+	var words := _info
+	if _hover >= 0:
+		words = "Click again to do it." if _sure == _hover else String(_items[_hover].note)
+	var font := GameTheme.body(700)
+	draw_multiline_string(font, MID + Vector2(-140, 6), words, HORIZONTAL_ALIGNMENT_CENTER, 280.0, 22, -1,
+		Color("ff8a70") if _sure >= 0 else Color("e8dcc0"))
+
+
+func _draw_back() -> void:
+	_centred(GameTheme.TITLE, "HOW TO SURVIVE", MID + Vector2(0, -352), 46, GameTheme.TORCH)
+	draw_circle(MID + Vector2(0, 340), 62.0, Color("241a2c"), true, -1.0, true)
+	draw_arc(MID + Vector2(0, 340), 62.0, 0, TAU, 64, MapArt.BRASS, 3.0, true)
+	_centred(GameTheme.TITLE, "BACK", MID + Vector2(0, 345), 34, Color("fff1d6"))
+	_centred(GameTheme.body(800), "[Esc]", MID + Vector2(0, 370), 17, Color("e8c878", 0.8))
+
+
+func _centred(font: Font, text: String, at: Vector2, size_px: int, col: Color) -> void:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+	draw_string_outline(font, at - Vector2(w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, 8, Color(0.03, 0.01, 0.04, 0.9))
+	draw_string(font, at - Vector2(w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, col)
+
+
+func _build_help() -> void:
+	_help_box = CenterContainer.new()
+	_help_box.position = MID - Vector2(360, 300)
+	_help_box.size = Vector2(720, 580)
+	_help_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help_box.visible = false
-	_help_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_help_box.add_theme_constant_override(&"separation", 12)
-	col.add_child(_help_box)
-
-	var help_title := GameTheme.label("CONTROLS & SURVIVAL GUIDE", &"Title30")
-	help_title.add_theme_color_override(&"font_color", GameTheme.TORCH)
-	help_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_help_box.add_child(help_title)
-
-	_help_grid = GridContainer.new()
-	_help_grid.columns = 2
-	_help_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_help_grid.add_theme_constant_override(&"h_separation", 28)
-	_help_grid.add_theme_constant_override(&"v_separation", 8)
-	_help_box.add_child(_help_grid)
+	add_child(_help_box)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override(&"h_separation", 30)
+	grid.add_theme_constant_override(&"v_separation", 7)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_box.add_child(grid)
 	if hud:
 		for row: Array in hud.CONTROLS:
-			_help_grid.add_child(KeyHint.new(row[0], row[1]))
-
-	var tip := GameTheme.label("Tip: Sneak, vanish, or press [R] at a Shopkeeper's pedestal to steal!", &"Small", true)
-	tip.add_theme_color_override(&"font_color", GameTheme.TORCH)
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_help_box.add_child(tip)
-
-	var back_btn := Button.new()
-	back_btn.text = "Back to Pause Menu   [Esc]"
-	back_btn.focus_mode = Control.FOCUS_NONE
-	back_btn.custom_minimum_size = Vector2(360, 44)
-	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back_btn.pressed.connect(func() -> void: _show_help(false))
-	_help_box.add_child(back_btn)
+			grid.add_child(KeyHint.new(row[0], row[1]))
 
 
 func _show_help(yes: bool) -> void:
-	if _menu_box:
-		_menu_box.visible = not yes
+	_help = yes
+	_hover = -1
+	_sure = -1
 	if _help_box:
 		_help_box.visible = yes
 
