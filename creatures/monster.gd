@@ -1113,6 +1113,7 @@ func _snore_z() -> void:
 		z.font_size = 96 if i == 0 else 72
 		z.outline_size = 22
 		z.pixel_size = 0.0035
+		Look.lettering(z)
 		z.modulate = Color(0.78, 0.9, 1.0, 0.0)
 		z.outline_modulate = Color(0.08, 0.06, 0.16, 0.0)
 		world.add_child(z)

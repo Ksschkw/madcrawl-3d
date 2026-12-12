@@ -2835,6 +2835,7 @@ func _on_hit_landed(at: Vector3, amount: float, _c: Creature) -> void:
 	l.font = GameTheme.TITLE
 	l.font_size = 64 if amount < 8.0 else 96
 	l.pixel_size = 0.006
+	Look.lettering(l)
 	l.outline_size = 16
 	l.outline_modulate = Color(0.05, 0.0, 0.0)
 	l.modulate = Color("ffe08a") if amount < 8.0 else Color("ff6a3a")

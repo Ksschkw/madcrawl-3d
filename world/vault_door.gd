@@ -27,6 +27,7 @@ static func make(door: Node3D, at: Vector3, yaw: float, half: float, the_vault :
 	l.text = "LOCKED"
 	l.font_size = 64
 	l.pixel_size = 0.005
+	Look.lettering(l)
 	l.outline_size = 14
 	l.modulate = Color(1.0, 0.55, 0.3)
 	l.outline_modulate = Color(0.05, 0.02, 0.02)

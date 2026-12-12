@@ -90,6 +90,7 @@ func _ready() -> void:
 	label.font = GameTheme.TITLE
 	label.font_size = 72
 	label.pixel_size = 0.006
+	Look.lettering(label)
 	label.outline_size = 20
 	label.modulate = glow.lightened(0.2)
 	label.outline_modulate = Color(0.02, 0.03, 0.03)

@@ -95,6 +95,7 @@ var _cam_reach := 1.0           ## how far out of its full distance the walls le
 var _body_r: Node3D             ## things held in the body's hands
 var _body_l: Node3D
 const TP_OFFSET := Vector3(0.85, 0.5, 3.3)
+const TP_LETTERING := 1.6     ## world text is this much bigger seen from behind
 const TP_WHEEL := Vector3(0.55, 0.85, 0.72)   ## TP_OFFSET's share while the wheel is up
 const GHOST_ALPHA := 0.15                     ## how much of you shows over the wheel
 ## the hands rig sits a little up and in, so the fists closed round the handles are on screen
@@ -401,6 +402,9 @@ func _third_person_view(delta: float, spd: float) -> void:
 	# hide the fists by layer, not visibility: the torch's light rides in the left one
 	cam.set_cull_mask_value(2, not show_body)
 	hands.position = HANDS_REST
+	var lettering := TP_LETTERING if third_person else 1.0
+	if Look.text_scale != lettering:
+		Look.set_text_scale(get_tree(), lettering)
 	if k <= 0.0:
 		return
 	var from := head.global_position
@@ -1395,6 +1399,7 @@ func _set_lock(c: Creature) -> void:
 	_lock_marker.font = GameTheme.TITLE
 	_lock_marker.font_size = 90
 	_lock_marker.pixel_size = 0.006
+	Look.lettering(_lock_marker)
 	_lock_marker.outline_size = 20
 	_lock_marker.modulate = Color(1.0, 0.25, 0.18)
 	_lock_marker.outline_modulate = Color(0.1, 0.0, 0.0)

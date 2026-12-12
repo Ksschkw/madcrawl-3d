@@ -117,6 +117,7 @@ func close() -> void:
 
 func _build() -> void:
 	_root = Control.new()
+	_root.theme = _theme()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.visible = false
 	add_child(_root)
@@ -168,6 +169,35 @@ func _build() -> void:
 	foot.add_child(_button("Leave the lab", func() -> void: Lab.leave(get_tree())))
 
 
+## The dark rune theme, with the buttons packed tighter and tabs to match.
+static func _theme() -> Theme:
+	var t := GameTheme.spell().duplicate() as Theme
+	for state: StringName in [&"normal", &"hover", &"pressed", &"focus", &"disabled"]:
+		var box := t.get_stylebox(state, &"Button").duplicate() as StyleBox
+		box.set_content_margin_all(5)
+		box.content_margin_left = 14
+		box.content_margin_right = 14
+		t.set_stylebox(state, &"Button", box)
+	for tab: Array in [[&"tab_selected", GameTheme.TORCH, GameTheme.INK, &"font_selected_color"],
+			[&"tab_unselected", GameTheme.DISC, GameTheme.RUNE, &"font_unselected_color"],
+			[&"tab_hovered", GameTheme.PAPER, GameTheme.INK, &"font_hovered_color"]]:
+		var flat := StyleBoxFlat.new()
+		flat.bg_color = tab[1]
+		flat.border_color = GameTheme.TORCH
+		flat.set_border_width_all(2)
+		flat.corner_radius_top_left = 12
+		flat.corner_radius_top_right = 4
+		flat.set_content_margin_all(6)
+		flat.content_margin_left = 22
+		flat.content_margin_right = 22
+		t.set_stylebox(tab[0], &"TabContainer", flat)
+		t.set_color(tab[3], &"TabContainer", tab[2])
+	t.set_font(&"font", &"TabContainer", GameTheme.TITLE)
+	t.set_font_size(&"font_size", &"TabContainer", 24)
+	t.set_constant(&"side_margin", &"TabContainer", 4)
+	return t
+
+
 func _page(tabs: TabContainer, title: String) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = title
@@ -202,7 +232,16 @@ func _button(text: String, on_press: Callable, tint := Color.WHITE) -> Button:
 	b.pressed.connect(func() -> void:
 		Sfx.play(&"ui_pick", -8.0)
 		on_press.call())
+	b.mouse_entered.connect(_pop.bind(b, 1.07))
+	b.mouse_exited.connect(_pop.bind(b, 1.0))
 	return b
+
+
+## A button leans out to meet the pointer.
+func _pop(b: Button, to: float) -> void:
+	b.pivot_offset = b.size * 0.5
+	var tw := b.create_tween().set_ignore_time_scale(true).set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(b, ^"scale", Vector2.ONE * to, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _say(text: String) -> void:

@@ -402,6 +402,7 @@ func _sign(at: Vector3, text: String) -> void:
 	lab.text = text
 	lab.font_size = 48
 	lab.pixel_size = 0.006
+	Look.lettering(lab)
 	lab.outline_size = 12
 	lab.modulate = Color(0.65, 0.9, 1.0)
 	lab.outline_modulate = Color(0.04, 0.05, 0.08)

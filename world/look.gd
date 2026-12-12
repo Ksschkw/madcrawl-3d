@@ -63,6 +63,22 @@ static func chill(root: Node, on: bool) -> void:
 			mi.remove_meta(&"thawed")
 
 
+static var text_scale := 1.0    ## world lettering grows when the camera stands back
+
+
+## Call on every Label3D hung in the world, after giving it its pixel_size.
+static func lettering(label: Label3D) -> void:
+	label.add_to_group(&"lettering")
+	label.set_meta(&"px", label.pixel_size)
+	label.pixel_size *= text_scale
+
+
+static func set_text_scale(tree: SceneTree, s: float) -> void:
+	text_scale = s
+	for n in tree.get_nodes_in_group(&"lettering"):
+		(n as Label3D).pixel_size = float(n.get_meta(&"px")) * s
+
+
 ## Puts the ink line on every mesh under `root`.
 static func outline(root: Node, width := 0.012) -> void:
 	var m := ink(width)

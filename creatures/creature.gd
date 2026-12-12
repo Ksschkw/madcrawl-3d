@@ -425,6 +425,7 @@ func _show_alert(yes: bool) -> void:
 		_alert.font = GameTheme.TITLE
 		_alert.font_size = 120
 		_alert.pixel_size = 0.008
+		Look.lettering(_alert)
 		_alert.outline_size = 24
 		_alert.modulate = Color(1.0, 0.25, 0.15)
 		_alert.outline_modulate = Color(0.1, 0.0, 0.0)
