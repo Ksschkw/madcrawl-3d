@@ -589,6 +589,24 @@ func _cmpshot() -> void:
 	for c in creatures.duplicate():
 		if c != player:
 			remove_creature(c)
+	var row: Array[Loot] = []
+	player._body_model.visible = false
+	var shelf := [[&"weapon", &"club"], [&"weapon", &"sword"], [&"weapon", &"axe"], [&"armor", &"mail"], [&"armor", &"shield"], [&"weapon", &"spear"]]
+	for i in shelf.size():
+		var at := player.global_position - player.global_basis.z * (2.6 if i != 5 else 3.4) + player.global_basis.x * (float(i) - 2.5) * 1.0
+		var one := Loot.make(self, shelf[i][0], shelf[i][1], at)
+		if i == 5:
+			one.stack = ItemStack.make(&"spear")
+			one.stack.enchant = 2
+			one.stack.runic = &"quietus"
+		add_child(one)
+		row.append(one)
+	await pause.call(20)
+	await RenderingServer.frame_post_draw
+	_save_shot("user://shots/loot.png")
+	for one in row:
+		one.queue_free()
+	player._body_model.visible = true
 	var lv := Loot.make(self, &"weapon", &"sword", player.global_position - player.global_basis.z * 2.0)
 	add_child(lv)
 	await pause.call(10)
@@ -611,6 +629,9 @@ func _cmpshot() -> void:
 		await get_tree().process_frame
 		waited += 1
 	print("CMPSHOT closed after %d frames, %d ms" % [waited, Time.get_ticks_msec() - t0])
+	await get_tree().create_timer(0.4, true, false, true).timeout
+	await RenderingServer.frame_post_draw
+	_save_shot("user://shots/take.png")
 	var ok := opened and found and player.weapon_id == &"sword" and not get_tree().paused and not CompareCard.open_now
 	print("CMPSHOT paused=%s card=%s still_paused=%s open=%s weapon=%s %s" % [opened, found, get_tree().paused, CompareCard.open_now, player.weapon_id, "ok" if ok else "FAILED"])
 	get_tree().quit(0 if ok else 1)

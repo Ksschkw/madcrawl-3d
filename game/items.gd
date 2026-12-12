@@ -52,7 +52,7 @@ static func describe(kind: StringName, id: StringName, have_weapon: StringName, 
 			var dps := float(w.dmg) / float(w.cd)
 			var hdps := float(h.dmg) / float(h.cd)
 			var verdict := "better" if dps > hdps * 1.05 else ("worse" if dps < hdps * 0.95 else "same")
-			return "%s   damage %.1f   %.1f hits/s   reach %.1f m   (%s than yours)
+			return "%s   damage %.1f   speed %.1f   reach %.1f m   (%s than yours)
 %s" % [w.name, w.dmg, 1.0 / float(w.cd), w.reach, verdict, w.note]
 		&"armor":
 			var a := Defs.item(id)
