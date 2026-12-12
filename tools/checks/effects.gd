@@ -273,8 +273,6 @@ func _new_verbs() -> void:
 	_check("map_reveal", w.get_meta(&"map_revealed", false))
 
 	_reset()
-	_do({"do": &"detect_magic"})
-	_check("detect_magic", w.get_meta(&"detect_magic", false))
 
 	_reset()
 	var n_before := w.creatures.size()

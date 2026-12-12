@@ -9,7 +9,7 @@ const VERBS: Array[StringName] = [
 	&"explode", &"freeze", &"shock", &"knock", &"pull", &"teleport", &"light", &"noise",
 	&"blink", &"tunnel", &"polymorph", &"summon", &"enchant", &"identify", &"recharge",
 	&"map_reveal", &"shatter", &"vegetation", &"collect", &"aggravate", &"sanctify",
-	&"negate", &"plenty", &"descend", &"detect_magic", &"boost_max_hp", &"boost_str",
+	&"negate", &"plenty", &"descend", &"boost_max_hp", &"boost_str",
 ]
 const MAX_LIGHTS := 4
 const _MAGIC_STATUSES: Array[StringName] = [
@@ -58,7 +58,6 @@ static func apply(list: Array, ctx: EffectCtx) -> void:
 			&"negate": _v_negate(e, ctx)
 			&"plenty": _v_plenty(e, ctx)
 			&"descend": _v_descend(e, ctx)
-			&"detect_magic": _v_detect_magic(e, ctx)
 			&"boost_max_hp": _v_boost_max_hp(e, ctx)
 			&"boost_str": _v_boost_str(e, ctx)
 			_:
@@ -637,16 +636,6 @@ static func _v_descend(e: Dictionary, ctx: EffectCtx) -> void:
 			t.take_hit(t.hp + 99.0, _source(ctx), Vector3.DOWN * 6.0, &"blunt")
 		elif alive(t):
 			t.take_hit(15.0, _source(ctx), Vector3.DOWN * 6.0, &"blunt")
-
-
-static func _v_detect_magic(e: Dictionary, ctx: EffectCtx) -> void:
-	if ctx.world:
-		ctx.world.set_meta(&"detect_magic", true)
-	for t: Node3D in targets(e, ctx):
-		t.set_meta(&"detect_magic", true)
-	if e.has("radius"):
-		for l in _loot_in_radius(ctx, float(e.radius)):
-			l.set_meta(&"detect_magic", true)
 
 
 static func _v_boost_max_hp(e: Dictionary, ctx: EffectCtx) -> void:
