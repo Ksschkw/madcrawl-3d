@@ -1637,6 +1637,9 @@ func _buff_flash(at: Vector3, col: Color) -> void:
 
 
 func _strike() -> void:
+	# what hits you leaves a mark too, in an angry red
+	var up := head_height * 0.75 if head_height > 0.0 else 1.0
+	Streak.sweep(self, Vector3(0, up, 0), -0.4 if rng.randf() < 0.5 else 0.4, 0.0, 1.2, -1.2, reach + hit_radius * 0.5, Color("ff5a3c"), 0.26)
 	if _pending_shot:
 		_pending_shot = false
 		_show_alert(false)

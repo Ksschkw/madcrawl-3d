@@ -1639,6 +1639,8 @@ func _attack(forced_slot: StringName = &"") -> void:
 	_swing_len = minf(_swing_cd * 0.9, 0.55)
 	_swing_t = _swing_len
 	_swing_no += 1
+	var streak_col := _streak_colour(w_stack, slot_name)
+	_streak(slot_name, float(w.reach) * float(sl.get("reach", 1.0)), streak_col)
 	_spend_breath(float(sl.get("breath", 0.0)))
 	riposte_t = 0.0
 	dodge_attack_t = 0.0
@@ -1721,6 +1723,7 @@ func _attack(forced_slot: StringName = &"") -> void:
 		if focused and c.alive() and c.state not in [Creature.S.FLYING, Creature.S.DOWN]:
 			c.stagger(0.8)
 		_on_weapon_hit_effects(w_stack, c, slot_name, dmg)
+		Streak.burst(world, c.global_position + Vector3.UP * c.head_height * 0.7, streak_col, 0.85 if is_crit else 0.55)
 		hit_landed.emit(c.global_position + Vector3.UP * c.head_height * 0.8, dmg, c)
 		hit_any = true
 	var broke_any := false
@@ -1753,6 +1756,33 @@ func _attack(forced_slot: StringName = &"") -> void:
 				move_and_collide(to_t.normalized() * step)
 	else:
 		Sfx.play(&"jump", -6.0, 0.7 + float(w.cd) * 0.2)
+
+
+## Steel is pale; a heavy blow is gold; a known rune paints the air its own colour.
+func _streak_colour(w_stack: ItemStack, slot_name: StringName) -> Color:
+	if w_stack and w_stack.runic != &"" and w_stack.runic_known:
+		return Runics.colour(w_stack.runic)
+	if w_stack and w_stack.enchant > 0:
+		return Color("8fd0ff")
+	if slot_name in [&"heavy", &"finisher", &"riposte", &"backstab"]:
+		return Color("ffc04a")
+	return Color("a8c4ff")
+
+
+## The mark the swing leaves: left and right cuts cross, a heavy one falls from overhead.
+func _streak(slot_name: StringName, reach: float, col: Color) -> void:
+	var at := Vector3(0, 1.25, 0)
+	var pitch := head.rotation.x * 0.8
+	if weapon_id == &"spear":
+		Streak.thrust(self, at, pitch, reach, col)
+		return
+	var radius := maxf(1.2, reach * 0.95)
+	if _swing_step == 2:
+		Streak.sweep(self, at + Vector3(0.25, 0, 0), PI * 0.27, pitch, 1.4, -0.9, radius, col, 0.3)
+	elif _swing_step == 1:
+		Streak.sweep(self, at, 0.32, pitch, -1.25, 1.25, radius, col)
+	else:
+		Streak.sweep(self, at, -0.32, pitch, 1.25, -1.25, radius, col)
 
 
 ## Armour of Burden asks one more strength for every minute you have worn it.

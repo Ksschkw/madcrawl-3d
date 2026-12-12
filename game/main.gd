@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--streakshot"):
+		_streakshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--splittest"):
 		_splittest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--levelshot"):
@@ -719,6 +721,34 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --path . -- --streakshot   (a light cut and a heavy one landing, first and third)
+func _streakshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+	await wait.call(1.5)
+	player.max_hp = 9999.0
+	player.hp = 9999.0
+	var fwd := -player.global_basis.z
+	for shot: Array in [["streak_third", &"light_1", true], ["streak_heavy", &"heavy", true], ["streak_first", &"light_2", false]]:
+		if player.third_person != shot[2]:
+			player.toggle_third_person()
+		var rat := _monster(map.cell_of(player.global_position), &"goblin")
+		rat.global_position = player.global_position + fwd * 1.6
+		rat.max_hp = 999.0
+		rat.hp = 999.0
+		await wait.call(0.3)
+		player._attack(shot[1])
+		await wait.call(0.07)
+		_save_shot("user://shots/%s.png" % shot[0])
+		rat.queue_free()
+		creatures.erase(rat)
+		await wait.call(0.8)
+	print("STREAKSHOT done")
 	get_tree().quit()
 
 
