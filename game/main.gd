@@ -27,6 +27,9 @@ var floor_seed := 0
 var depth := 1
 
 var _bench := false
+var _bench_off := PackedStringArray()   ## ?bench&off=glow,fog : features to switch off
+var _bench_said := 0.0
+var _bench_said_n := 0
 var _bench_t := 0.0
 var _bench_frames: PackedFloat32Array = PackedFloat32Array()
 var _bench_route: Array[Vector3] = []
@@ -47,7 +50,7 @@ func _ready() -> void:
 	# the title card, once per launch, only on a real launch (tests pass arguments). It goes up
 	# first, and the floor is dug behind it, so there is something to look at within a second.
 	var shots := OS.get_cmdline_user_args().has("--titleshot")
-	if (OS.get_cmdline_user_args().is_empty() or shots) and not _title_shown:
+	if ((OS.get_cmdline_user_args().is_empty() and not _bench) or shots) and not _title_shown:
 		_title_shown = true
 		title = TitleScreen.new()
 		add_child(title)
@@ -73,6 +76,7 @@ func _ready() -> void:
 		# the floor is hidden behind the picture: stop drawing it until PLAY
 		get_viewport().disable_3d = true
 		title.ready_to_play()
+		print("LOAD playable %.1f s after start" % (Time.get_ticks_msec() / 1000.0))
 		if shots:
 			_titleshot(title)
 	else:
@@ -101,6 +105,11 @@ func _read_options() -> void:
 	if OS.has_feature("web"):
 		query = str(JavaScriptBridge.eval("window.location.search", true))
 	_bench = args.has("--bench") or query.contains("bench")
+	var switches := query.get_slice("off=", 1).get_slice("&", 0) if query.contains("off=") else ""
+	for a in args:
+		if a.begins_with("--off="):
+			switches = a.get_slice("=", 1)
+	_bench_off = switches.split(",", false)
 	lantern_shadows = args.has("--shadows") or query.contains("shadows=1")
 	if _bench:
 		Run.new_run(1234)
@@ -197,16 +206,19 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		add_child(Lab.make(self))
 	coach.setup(self)
 	_dust()
+	if OS.has_feature("web") and not _bench:
+		add_child(Pace.new())
 	Sfx.inst.start_ambience()
 	hud.title("FLOOR %d  -  %s" % [depth, Biomes.of(depth).name])
 	Bus.floor_entered.emit(depth)
-	if OS.get_cmdline_user_args().is_empty():
+	if OS.get_cmdline_user_args().is_empty() and not _bench:
 		if Run.resumed:
 			Run.resumed = false
 		else:
 			Run.save_snapshot()
 	if _bench:
 		_make_bench_route()
+		_bench_apply.call_deferred(_bench_off)
 	elif OS.get_cmdline_user_args().has("--shots"):
 		_shots.call_deferred()
 	elif OS.get_cmdline_user_args().has("--inputtest"):
@@ -2785,7 +2797,15 @@ func _process(delta: float) -> void:
 	if player_alive() and not _bench:
 		Run.seconds += delta
 	if _bench:
-		_bench_step(delta)
+		_bench_say(delta)
+		_bench_poll()
+		if _bench_off.has("spin"):
+			# the same moving picture every time round: a turn every seven seconds, stepping about
+			_bench_t += delta
+			player.rotation.y += delta * TAU / 7.0
+			player.global_position.x += sin(_bench_t * 3.0) * delta * 1.5
+		elif not _bench_off.has("still"):
+			_bench_step(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2801,20 +2821,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _dust() -> void:
-	var p := GPUParticles3D.new()
+	# moved on the processor: the graphics-chip kind is very slow through the browser
+	var p := CPUParticles3D.new()
 	p.amount = 90
 	p.lifetime = 6.0
 	p.preprocess = 6.0
-	var m := ParticleProcessMaterial.new()
-	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	m.emission_box_extents = Vector3(6, 2, 6)
-	m.gravity = Vector3(0, -0.02, 0)
-	m.initial_velocity_min = 0.02
-	m.initial_velocity_max = 0.1
-	m.direction = Vector3(0, 1, 0)
-	m.spread = 180.0
-	m.turbulence_enabled = false
-	p.process_material = m
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(6, 2, 6)
+	p.gravity = Vector3(0, -0.02, 0)
+	p.initial_velocity_min = 0.02
+	p.initial_velocity_max = 0.1
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 180.0
 	var q := QuadMesh.new()
 	q.size = Vector2(0.025, 0.025)
 	var mat := StandardMaterial3D.new()
@@ -2824,7 +2842,7 @@ func _dust() -> void:
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	q.material = mat
-	p.draw_pass_1 = q
+	p.mesh = q
 	p.local_coords = false
 	p.position = Vector3(0, 1.4, 0)
 	player.add_child(p)
@@ -2871,6 +2889,66 @@ func _bench_step(delta: float) -> void:
 	if _bench_t >= 31.0:
 		_bench_report()
 		_bench = false
+
+
+## For finding what a slow machine is paying for: each name turns one thing off, and
+## taking the name away turns it back on. In the browser, set window.BENCH_OFF at any time.
+func _bench_apply(off: PackedStringArray) -> void:
+	var env: Environment = (find_children("*", "WorldEnvironment", false, false)[0] as WorldEnvironment).environment
+	env.glow_enabled = not off.has("glow")
+	env.adjustment_enabled = not off.has("adjust")
+	env.fog_enabled = not off.has("fog")
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if off.has("tonemap") else Environment.TONE_MAPPER_FILMIC
+	get_viewport().scaling_3d_scale = 0.25 if off.has("tiny") else (1.0 if off.has("full") else 0.75)
+	get_viewport().disable_3d = off.has("3d")
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		(n as CanvasLayer).visible = not off.has("canvas")
+	for n in get_tree().root.find_children("*", "SubViewport", true, false):
+		var v := n as SubViewport
+		if off.has("views"):
+			v.set_meta(&"mode", v.render_target_update_mode)
+			v.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if hud.minimap:
+		hud.minimap.process_mode = Node.PROCESS_MODE_DISABLED if off.has("minimap") else Node.PROCESS_MODE_ALWAYS
+		hud.minimap.visible = not off.has("minimap")
+	player.vitals.process_mode = Node.PROCESS_MODE_DISABLED if off.has("vitals") else Node.PROCESS_MODE_ALWAYS
+	player.vitals.visible = not off.has("vitals")
+	hud.visible = not off.has("hud")
+	for l in find_children("*", "OmniLight3D", true, false):
+		(l as OmniLight3D).visible = not off.has("lights")
+	for c in creatures:
+		c.process_mode = Node.PROCESS_MODE_DISABLED if off.has("think") or off.has("monsters") else Node.PROCESS_MODE_INHERIT
+		c.visible = not off.has("monsters")
+	for q in find_children("*", "CPUParticles3D", true, false):
+		(q as CPUParticles3D).visible = not off.has("dust")
+
+
+func _bench_poll() -> void:
+	if not OS.has_feature("web"):
+		return
+	var asked: Variant = JavaScriptBridge.eval("window.BENCH_OFF === undefined ? null : String(window.BENCH_OFF)", true)
+	if asked == null:
+		return
+	var off := str(asked).split(",", false)
+	if off != _bench_off:
+		_bench_off = off
+		_bench_apply(off)
+		print("BENCHOFF ", ",".join(off))
+
+
+func _bench_say(delta: float) -> void:
+	_bench_said += delta
+	_bench_said_n += 1
+	if _bench_said < 3.0:
+		return
+	print("BENCHT t=%.0f fps=%.1f proc=%.1f phys=%.1f draws=%d prims=%d off=%s" % [_bench_t, _bench_said_n / _bench_said,
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		",".join(_bench_off)])
+	_bench_said = 0.0
+	_bench_said_n = 0
 
 
 func _bench_report() -> void:

@@ -553,27 +553,25 @@ func _build_motes() -> void:
 	q.size = Vector2(0.045, 0.045)
 	for s: Dictionary in flora.motes:
 		var half_h: float = s.get("half_h", 2.0)
-		var p := GPUParticles3D.new()
+		var p := CPUParticles3D.new()
 		p.amount = clampi(int(s.radius * 3.5), 35, 90)
 		p.lifetime = 9.0
 		p.preprocess = 9.0
-		var m := ParticleProcessMaterial.new()
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-		m.emission_box_extents = Vector3(s.radius, half_h, s.radius)
-		m.gravity = Vector3(0, 0.015, 0)
-		m.initial_velocity_min = 0.03
-		m.initial_velocity_max = 0.18
-		m.spread = 180.0
-		p.process_material = m
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(s.radius, half_h, s.radius)
+		p.gravity = Vector3(0, 0.015, 0)
+		p.initial_velocity_min = 0.03
+		p.initial_velocity_max = 0.18
+		p.spread = 180.0
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.albedo_color = s.color
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		p.draw_pass_1 = q
+		p.mesh = q
 		p.material_override = mat
 		p.position = s.pos
-		p.visibility_aabb = AABB(Vector3(-s.radius - 1, -half_h - 1, -s.radius - 1), Vector3(s.radius * 2 + 2, half_h * 2 + 3, s.radius * 2 + 2))
+		p.custom_aabb = AABB(Vector3(-s.radius - 1, -half_h - 1, -s.radius - 1), Vector3(s.radius * 2 + 2, half_h * 2 + 3, s.radius * 2 + 2))
 		add_child(p)
 		decor.append(p)

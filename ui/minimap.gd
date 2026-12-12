@@ -72,6 +72,7 @@ class Face extends Control:
 var face: Face
 var explored: Explored
 var _wait := 0.0
+var _web := OS.has_feature("web")
 var _was := ""
 
 
@@ -100,8 +101,9 @@ func _process(delta: float) -> void:
 	_wait -= real
 	var key := "%.2f %.1f %.1f %d %d" % [player.rotation.y, player.global_position.x, player.global_position.z,
 		player.gold, player.keys]
-	if _wait <= 0.0 or (key != _was and _wait <= 0.067):
-		_wait = 0.1
+	# in the browser every redraw of the dial is dear: 8 a second is plenty there
+	if _wait <= 0.0 or (not _web and key != _was and _wait <= 0.067):
+		_wait = 0.125 if _web else 0.1
 		_was = key
 		redraw(face)
 	_mat.set_shader_parameter(&"opacity", 1.0 if player.hp > 0.0 else 0.0)
