@@ -125,7 +125,7 @@ On every hit, pick the reaction by the hit's poise damage and what is left of po
 | **Launch** | knockback impulse above 9 m/s (maul heavy, kick on a small creature, explosion) | `launch()` already exists: it flies, tumbles, and hits walls and others (damage to both, 2 per 4 m/s) | until it lands |
 | **Disarm** | a parry riposte, a whip heavy, or a head hit on a creature that holds a weapon, 25% chance | the held item flies off as a `Pickup` (as `drop()` does for people). The creature then fights with fists (damage x0.5), runs to pick it up, or flees if it is a coward | until it rearms |
 | **Armour break** | every 25% of its max health lost, an armoured creature loses one armour piece | the piece (a `Look` part tagged `armour`) pops off with a small impulse and lies on the floor; armour value drops by a share | rest of the fight |
-| **Surrender** | a coward (goblins, people) below 20% health with no ally within 8 m, 40% chance per hit | drops weapon, kneels, hands up, begs in babble | until you act: walk away (it remembers: nemesis, `07-nemesis.md`), hit it (dies; witnesses dislike it), or press E "spare" (it flees and may come back as an ally or a grudge) |
+| **Surrender** | a coward (goblins, people) below 20% health with no ally within 8 m, 40% chance per hit | drops weapon, kneels, hands up, begs in babble | until you act: walk away (it remembers: grudge, `07-grudge.md`), hit it (dies; witnesses dislike it), or press E "spare" (it flees and may come back as an ally or a grudge) |
 
 Direction: hits from behind (more than 120° from the creature's facing) do x1.5 damage and x2
 poise damage. Reactions always play in the direction of the hit.
@@ -142,7 +142,7 @@ Reactions push bodies around, and the world reacts to the bodies (all through `0
 - Knocked into a **breakable** (barrel, crate, pillar): it breaks. Oil barrels spill.
 - A **staggered** creature drops a lit torch 30% of the time (the torch lights grass).
 - A creature that **sees its leader killed by a finisher** checks morale: cowards flee, the
-  brave rage (berserk status, 6 s). Captains' deaths start power struggles (`07-nemesis.md`).
+  brave rage (berserk status, 6 s). Captains' deaths start power struggles (`07-grudge.md`).
 
 ### Feel numbers
 
@@ -239,7 +239,7 @@ counter the player can learn, and each counter uses a different part of the move
 | Conjurer's guard | 1 caster at the back, 3 fodder in front |
 | Ambush hall | 2 ambushers among real chests, 1 skirmisher |
 | Bomb run | 2 bombers drifting toward the player, 2 reach enemies behind them |
-| Captain's squad | 1 named captain (nemesis), 1 support with its standard, 3 mixed |
+| Captain's squad | 1 named captain (grudge), 1 support with its standard, 3 mixed |
 
 Rules: never the same card twice in a row on one floor (the shuffle bag handles it); at most
 one brute card per floor before depth 4; every floor from depth 2 has at least one card whose

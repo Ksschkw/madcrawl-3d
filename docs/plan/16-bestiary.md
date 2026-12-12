@@ -19,7 +19,7 @@ Six ideas make the enemies big:
 4. **The dungeon lives without you.** Nests grow, corpses rise, factions raid each other,
    devourers eat and get stronger, the longer you stay the worse it gets.
 5. **Families with depth.** Every family has a base kind, class variants, elites, named
-   champions (nemesis) and a sovereign (a mini-boss). About 120 kinds in total, built from about
+   champions (grudge) and a sovereign (a mini-boss). About 120 kinds in total, built from about
    30 families of parts and behaviours.
 6. **Every enemy is a puzzle with several answers.** Each kind lists what it is weak to, what
    it does to the world, and what it does to the other factions.
@@ -78,7 +78,7 @@ threat-point scale of `11-balance.md` §3 (write each kind's row there when buil
 | drummer | support | war drums: goblins in earshot `strong`; the drum is a breakable object |
 | **ballista crew** | shooter | a 2-goblin siege bolt thrower: 12 damage, pierces, knocks over barricades; turn it around and use it yourself (E) |
 | **War-Boiler** | sovereign | the act I boss (`15-bosses.md` §2), also a rarer mini-boss on floors 4-5 |
-| warchief, captains | champions | the nemesis ranks (`07-nemesis.md`) |
+| warchief, captains | champions | the grudge ranks (`07-grudge.md`) |
 
 ### Ogre Clans (★ act I-II)
 
@@ -193,7 +193,7 @@ spreads 1 cell every 6 s from **mycelium nodes**; creatures standing on it slowl
 
 | Kind | Job | Gimmick |
 |---|---|---|
-| ★ Hollow | any | your past clones (`07-nemesis.md` §4) |
+| ★ Hollow | any | your past clones (`07-grudge.md` §4) |
 | **vat-spawn** | swarmer | half-grown clones crawling out of broken vats: fast, fragile, horrifying; they come in tens |
 | Hollow knight | shield | the Court's guard in the Knight's ceremonial armour; fights in pairs |
 | Hollow choir | support | sings: Hollows in earshot regenerate; their song lowers your light radius |
@@ -230,7 +230,7 @@ arrive, or triggered its trap and died in it: their bones and loot are yours).
 | **Rogue Lucid** | a clone who ran away from the hub | trades knowledge (identifies an item for gold), or wants your gear |
 | **Guild remnant** | the Guild's secrets | wants scrolls; will buy them; casts like a scribe |
 
-Named rival adventurers are nemesis records with `species: "adventurer"`: they remember
+Named rival adventurers are grudge records with `species: "adventurer"`: they remember
 you, gain levels and items across runs, and can become friends or enemies for good.
 
 ### Strange Things (rare, any act)

@@ -75,7 +75,7 @@ upper works; the Wizards' Guild ran the place before it fell silent.*
 | `dazed` | no | cannot act, takes x1.3 | 1.6 s | |
 | `burdened` | no | speed x0.7, no dodge | while over capacity | |
 | `sanctified` | yes | monsters cannot enter your cell (from a sanctuary rune) | while on the rune | |
-| `marked` | no | named nemesis hunters know where you are | 30 s | |
+| `marked` | no | named grudge hunters know where you are | 30 s | |
 
 ## 3. Weapons (`game/data/weapons.gd`)
 
@@ -188,7 +188,7 @@ cloud. A methane potion in a fire is a bomb.
 | `healing` | Potion of Healing | good | heal 50% max, cure poison | healing puddle: heals all in it (enemies too) | boiled: a healing cloud for a whole room | 0 | 1 | *Brewed in the vats from the same broth as the clones. Tastes like waking up.* |
 | `life` | Potion of Life | good | +6 max health, full heal | on a corpse: it rises as your ally with full health | on a dead captive: saves them | 3 | 4 | *The Engine's own blood. There were twelve bottles. There are fewer.* |
 | `strength` | Potion of Strength | good | +1 strength (+1 slot) | on an ally: +25% max health and damage, permanent | | 2 | 1 | *Iron filings, bull sweat, a prayer. Only the prayer is optional.* |
-| `telepathy` | Potion of Telepathy | good | `telepathic` 40 s | splashed creatures are marked and seen through walls 60 s | reveals nemesis traits of those marked | 0 | 1 | *Drink and hear the dungeon think. It thinks mostly about lunch.* |
+| `telepathy` | Potion of Telepathy | good | `telepathic` 40 s | splashed creatures are marked and seen through walls 60 s | reveals grudge traits of those marked | 0 | 1 | *Drink and hear the dungeon think. It thinks mostly about lunch.* |
 | `levitation` | Potion of Levitation | good | `levitating` 15 s | splashed creatures float 8 s, drift, cannot attack in melee; over a chasm they fall when it ends | floating over plates does not press them | 1 | 2 | *Air elementals, alchemy, apple cider for flavour.* |
 | `detect` | Potion of Detect Magic | good | all items on the floor glow blue (good) or red (bad) for the floor; your unknown items get rims | splashed items are identified | shows which statues in a machine are living | 1 | 1 | *Smells of struck matches. Things that are more than they seem start to itch.* |
 | `haste` | Potion of Haste | good | `hasted` 12 s | splash: hastes all in it; plants grow to full | | 0 | 1 | *Quicksilver and goat sweat. The goat was very fast.* |

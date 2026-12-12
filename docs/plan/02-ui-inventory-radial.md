@@ -135,7 +135,7 @@ var runic_known := false
 var affix: StringName = &""   # wand affix
 var charges := 0              # wands
 var known := false            # this stack's enchant and runic are known (not the kind)
-var uid := 0                  # unique per run, for nemesis looting and bones
+var uid := 0                  # unique per run, for grudge looting and bones
 ```
 
 ```gdscript
@@ -367,9 +367,9 @@ lit, fogged a little and glows on nearby surfaces, but it is always readable.
 | Where | What |
 |---|---|
 | Reticle | Breath ring (`12-combat.md` §4), zone tick, and the quick-slot arc echo |
-| Target | rune arc over the target's head: health, **poise**, nemesis name and rank badge if named |
+| Target | rune arc over the target's head: health, **poise**, grudge name and rank badge if named |
 | Objects | `Label3D` rune prompts at the object |
-| Top right (Paper) | floor and act ("FLOOR 4 · THE DROWNED WORKS") shown for 4 s on arrival and when Tab is held; gold and keys shown next to it while Tab is held; the hunter drum icon stays while a nemesis hunter is on the floor (`07-nemesis.md` §7) |
+| Top right (Paper) | floor and act ("FLOOR 4 · THE DROWNED WORKS") shown for 4 s on arrival and when Tab is held; gold and keys shown next to it while Tab is held; the hunter drum icon stays while a grudge hunter is on the floor (`07-grudge.md` §7) |
 | Right edge (Paper) | toasts |
 | Bottom, above the prompt (Paper) | message log: last 3 lines, fading after 6 s; L opens the full log |
 | Map | **M** conjures the automap (`ui/automap.gd`) as a Spell circle: the map drawn in rune-light on the black disc, your position a torch-coloured dot |
@@ -383,7 +383,7 @@ run, quick slots are pre-bound to the starting kit.
 |---|---|---|
 | **Pause** | Esc, and automatically when the browser tab loses focus | Resume, Options, Who's after me, Archive (lore + bestiary), Controls, Abandon run. Big title "PAUSED" in Bangers on a rotated panel. This system menu is the only true pause; every game menu slows time instead (§6.2) |
 | **Options** | pause | mouse sensitivity, invert Y, FOV 70-100, master/sfx/music volume, radial hold or toggle, menu slow amount, combat assists (`12-combat.md` §9), show damage numbers, reduce flashes, erase profile (two-step confirm) |
-| **Who's after me** | pause, or hold Tab and hover the drum icon | `07-nemesis.md` §8 |
+| **Who's after me** | pause, or hold Tab and hover the drum icon | `07-grudge.md` §8 |
 | **Archive** | pause, and the archivist in the hub | tabs: Fragments (found / total per category, text of found ones), Bestiary (each monster met: job, counter, kills, deaths to it), Items (every identified item ever, with its lore), Clones (each past clone: number, depth, cause, killer) |
 | **Death** | on death | `08-story-hub-meta.md` §3 |
 | **Victory** | on win | the ending panel sequence, run stats, unlocks |

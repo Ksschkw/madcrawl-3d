@@ -37,7 +37,7 @@ static func restore() -> void:
 	Run.delete_snapshot()       # the lab's own
 	active = false
 	Run.snapshot_path = REAL_SAVE
-	Profile.load_file()         # forget deaths, nemeses and unlocks earned in here
+	Profile.load_file()         # forget deaths, grudges and unlocks earned in here
 	Run.run_seed = 0            # makes the next floor read the shelved run back
 
 

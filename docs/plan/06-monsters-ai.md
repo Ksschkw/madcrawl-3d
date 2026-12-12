@@ -23,7 +23,7 @@ class structure; move stats and abilities into data.
     "attacks": [&"stab", &"overhead"],   # moves with tells (12-combat.md §6)
     "resist": {},                    # damage kind -> multiplier, e.g. {&"fire": 0.5}
     "armour": [],                    # Look parts tagged armour (pop off on armour break)
-    "nemesis": true,                 # can become a named individual (07-nemesis.md)
+    "grudge": true,                 # can become a named individual (07-grudge.md)
     "model": &"goblin",              # builder function in monster.gd
     "voice": ["kid", 1.35],
     "lore": "Small, green and certain the dungeon is theirs. They might be right.",
@@ -69,13 +69,13 @@ Add `PATROL`, `INVESTIGATE`, `SEARCH` and `GUARD` to `Creature.S`. Keep the othe
 | HUNT (exists) | chases and fights (`12-combat.md`) | target lost out of sight 3 s: SEARCH |
 | **SEARCH** | goes to the last seen spot, then checks 3 random cells within 8 m, 8 s total; grumbles | finds: HUNT; gives up: INVESTIGATE then patrol/home |
 | **GUARD** | stands at a post (a machine's altar, a captain's tent, a doorway), turns every 4 s | as PATROL |
-| FLEE (exists) | runs; cowards look for friends and bring them back (`07-nemesis.md` §5) | |
+| FLEE (exists) | runs; cowards look for friends and bring them back (`07-grudge.md` §5) | |
 | PANIC (exists) | on fire: runs to water | |
 | FOLLOW (exists) | allies | |
 
 Who patrols: from depth 2, 1-2 groups per floor drawn from the act's patrol kinds (act I:
 goblin patrol of 2-3 with a lantern; act II: an ogre and 2 goblins, or a wraith alone; act III:
-Hollow sentries). Patrols are where nemesis **hunters** come from (`07-nemesis.md` §7).
+Hollow sentries). Patrols are where grudge **hunters** come from (`07-grudge.md` §7).
 
 **Wandering spawns (Brogue):** every 120-180 s, if the floor has fewer than its budget
 (`11-balance.md`), one wandering group spawns out of the player's sight near the stairs and
@@ -144,8 +144,8 @@ Jobs are from `12-combat.md` §8. ★ = in the jam build (acts I and II).
 | ★ kobold | I | fodder | | weak, comes in 3s |
 | ★ jackal | I | swarmer | | fast, packs of 3-4, hard to outrun |
 | ★ monkey | I | thief | steal | runs to a den with its stash |
-| ★ goblin (exists) | I | fodder | throw_oil (smart ones) | nemesis-capable |
-| ★ goblin shieldbearer | I | shield | | nemesis-capable |
+| ★ goblin (exists) | I | fodder | throw_oil (smart ones) | grudge-capable |
+| ★ goblin shieldbearer | I | shield | | grudge-capable |
 | ★ goblin spearman | I | reach | | |
 | ★ goblin archer | I | shooter | shoot | |
 | ★ goblin conjurer | I | caster | conjure_blades | kill first |
@@ -170,7 +170,7 @@ Jobs are from `12-combat.md` §8. ★ = in the jam build (acts I and II).
 | ★ zombie | II | brute | nausea_aura | big health, slow, burns well |
 | ~~ogre king~~ | retired | | | its code is reused by the Ogre Warband and the War-Boiler (`15-bosses.md`) |
 | ★ Bosses and mini-bosses | all | | | `15-bosses.md`: War-Boiler, Great Cube, the Lich, the Drowned Horror, mini-bosses per act, the First Hollow |
-| ★ Hollow (past clone) | II-III | any (its build) | from its build (`07-nemesis.md` §4) | |
+| ★ Hollow (past clone) | II-III | any (its build) | from its build (`07-grudge.md` §4) | |
 | troll | III | brute | regenerate | fire stops regeneration 5 s |
 | underworm | III | ambusher | burrow | |
 | sentinel | III | support | buff_near | invulnerable; negation destroys |
@@ -213,12 +213,12 @@ cylinders around it) or inside a vat (glass cylinder). E: "Free" (2 s; a cage or
 small key, a dagger pick or 3 blunt hits). Freed, it becomes an ally (`team = &"player"`,
 state FOLLOW).
 
-**Loyalty** 0..100 (start 60; a spared former nemesis starts 40; a Lucid starts 80):
+**Loyalty** 0..100 (start 60; a spared former grudge starts 40; a Lucid starts 80):
 
 | Up | Down |
 |---|---|
 | you heal it (+15), feed it (+10, meat for beasts +25), give it an item (+10, E on it with an item) | you hit it (-20, even by a sweep), you leave it below 25% health in a fight (-10) |
-| you kill its sworn enemy (nemesis rivalry, +25) | you kill a surrendering creature of its kind (-30) |
+| you kill its sworn enemy (grudge rivalry, +25) | you kill a surrendering creature of its kind (-30) |
 | | you flee a fight it is in (-5) |
 
 At 0 it leaves (wanders off) or, if it is a goblin or a Hollow, turns on you. At 100 it gets

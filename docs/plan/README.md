@@ -7,7 +7,7 @@ tasks in the order of the table below.
 The game: a first-person, real-time roguelike in Godot 4.7 (GL Compatibility, web export).
 Brogue's rules (machines, terrain that reacts, items you learn by using them), MadCrawl's
 effects (potions that boil, puddles that turn into gas, charms that work from the bag), a
-nemesis system for goblins and clones, and a clone story told in short pieces.
+grudge system for goblins and clones, and a clone story told in short pieces.
 
 ## Read in this order
 
@@ -19,7 +19,7 @@ nemesis system for goblins and clones, and a clone story told in short pieces.
 | `04-world-sim.md` | Cells and substances: fire, several gases, puddles, water, ice, electricity, **chasms**, webs, plants, runes, doors, traps |
 | `05-floors-and-machines.md` | **Levels** (8 floors in 3 acts), generator changes, **puzzle rooms** (vestibule, key holder, reward), flavor rooms, floor modifiers |
 | `06-monsters-ai.md` | Monster roster, **patrols**, perception, abilities, mutations, allies and captives |
-| `07-nemesis.md` | Named goblins and Hollows: traits, ranks, learned counters, looting, hunters, power struggles |
+| `07-grudge.md` | Named goblins and Hollows: traits, ranks, learned counters, looting, hunters, power struggles |
 | `08-story-hub-meta.md` | The clone story, the hub, bones, Hollows, 90 lore fragments, meta-progression, the resource exchange, **late-game build variety** |
 | `09-auto-explore.md` | **Auto explore** and travel |
 | `10-assets-meshy.md` | Placeholder rules now; the Meshy pipeline later (modular humans in armour, goblins with faces and scars) |
@@ -109,14 +109,14 @@ deadline can ship. Milestones M1 to M4 are the jam build. M5 to M7 come after.
 | C6 | Machine framework and the first 12 machines | 05 §4-6 |
 | C7 | Floor modifiers | 05 §8 |
 
-### M4: monsters, patrols, nemesis, story, hub (about 3 days; the jam build ends here)
+### M4: monsters, patrols, grudge, story, hub (about 3 days; the jam build ends here)
 
 | # | Task | File, section |
 |---|---|---|
 | D1 | Perception and patrol states | 06 §2-3 |
 | D2 | Abilities as data; roster for acts 1 and 2 | 06 §4-5 |
 | D3 | Allies and captives | 06 §7 |
-| D4 | Nemesis core: named goblins, 10 traits, 3 ranks, looting, flee and return | 07 §1-6 |
+| D4 | Grudge core: named goblins, 10 traits, 3 ranks, looting, flee and return | 07 §1-6 |
 | D5 | Hunters, drums, "who's after me" panel | 07 §7-8 |
 | D6 | Death screen, bones, Hollows from past clones | 08 §3-4 |
 | D7 | Hub with three NPCs and death-aware talk | 08 §5 |

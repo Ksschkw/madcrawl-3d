@@ -11,7 +11,7 @@ You are the latest clone poured from Vat Four: unarmed in everything except inst
 ## The people you meet
 - **Mother Brass**: First clone to pry off her copper batch collar. Keeps an older-than-the-vats kettle boiling, trades **Sunshards** for new starting kits, and remembers which batches came out crooked.
 - **The Archivist**: Keeps ink-and-linen ledgers so paper remembers what clay forgets—cataloguing potion pairs, enemy weaknesses, fallen clones, and **Lore Fragments**.
-- **Chaplain Wick**: Listens to the Engine's four-beat thrum through the pipes, offers quiet blessings, and keeps tally of the **Nemeses** stalking the shafts below.
+- **Chaplain Wick**: Listens to the Engine's four-beat thrum through the pipes, offers quiet blessings, and keeps tally of the **Grudges** stalking the shafts below.
 - **Captive Lucid & Scoundrels**: Chained allies down in the works, merchants who remember theft across floors, and goblins who brag when they break a Knight.
 
 ## The bosses
@@ -37,4 +37,4 @@ The dungeon is dry, physical, and practical: chickens can be thrown as distracti
 | Item lore (2-3 lines each) | `game/data/weapons.gd`, `armour.gd`, `potions.gd`, `scrolls.gd`, `wands.gd`, `throwables.gd`, `food.gd`, `charms.gd` | Implemented |
 | Lore fragments & Meta unlocks | `game/data/lore.gd` (`LoreData`) | Implemented |
 | Hub NPC reactive lines (60+) | `game/data/hub_lines.gd` (`HubLines`) | Implemented |
-| Nemesis epithets & traits | `game/data/traits.gd` (`TraitsData`) | Implemented |
+| Grudge epithets & traits | `game/data/traits.gd` (`TraitsData`) | Implemented |

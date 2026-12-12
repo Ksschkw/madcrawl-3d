@@ -1,5 +1,5 @@
 class_name TraitsData
-## Nemesis traits, epithets, rank progression and counter habits (docs/plan/07-nemesis.md §2-4).
+## Grudge traits, epithets, rank progression and counter habits (docs/plan/07-grudge.md §2-4).
 
 const RANKS := ["Named", "Captain", "Sovereign"]
 
@@ -20,7 +20,7 @@ const NAMES_GOBLIN := ["Grik", "Snag", "Brog", "Kriv", "Skab", "Murg", "Vex", "D
 const NAMES_OGRE := ["Thok", "Grum", "Balgor", "Krag", "Hulk", "Maw", "Dorg", "Gorg"]
 const NAMES_BEAST := ["Fang", "Retch", "Skitter", "Gloom", "Blight", "Mire"]
 
-## Player combat habit -> counter gear/ability carried on promoted nemeses.
+## Player combat habit -> counter gear/ability carried on promoted grudges.
 const COUNTERS := {
 	&"fire": {"id": &"flame_ward", "name": "Ash Cloak", "note": "Resists fire 50%."},
 	&"melee": {"id": &"spiked_plate", "name": "Barbed Mail", "note": "Thorns on melee hit."},

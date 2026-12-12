@@ -11,9 +11,9 @@ Ans: Yes floors, but thinking about it there should be a level system yeah and X
 → Done: `14-levels-skills.md` (XP, levels, 6-branch skill tree with ranks, actives on quick slots, constellation UI).
 
 
-| 13 §4 | "Faces would lack features": does this include goblins? | No: humans, clones, the Lucid and Hollows are featureless; goblins keep simple expressive faces because nemesis goblins need recognisable faces and scars.  |
+| 13 §4 | "Faces would lack features": does this include goblins? | No: humans, clones, the Lucid and Hollows are featureless; goblins keep simple expressive faces because grudge goblins need recognisable faces and scars.  |
 Answeres: Well add eyes to features only eyes. So expression can be changed
-→ Done: `13-art-direction.md` §4 (eyes only for everyone, with lids and an expression rig), `07-nemesis.md` §2, `10-assets-meshy.md` §3.
+→ Done: `13-art-direction.md` §4 (eyes only for everyone, with lids and an expression rig), `07-grudge.md` §2, `10-assets-meshy.md` §3.
 
 | 02 §7.1 | Health on the wrist only, or also a bar? | Wrist gauge plus low-health mood; a "classic health bar" option for players who want it |
 ANswer: Health should be a bar, should look like a projected magic display
@@ -64,7 +64,7 @@ Still open: the Meshy account question (10 §4).
 | 02 §7.1 | XP thread, wand charge pips, skill cooldown sweeps | Come with the XP, wand and skill tasks |
 | 02 §7.2 | No corner minimap; map only as a spell circle (owner changed it: always shown) | Round dial floating top right, turns with you, floor/gold/keys under it; M still conjures the big map |
 | 02 §7.1 | Bar low in the centre (owner changed it: ring, top left, items under it) | A quarter of the screen high, a little more in small windows; edge shading is cleared around it |
-| 02 §7.2 | Breath ring, poise on the target arc, act names, hunter drum | Come with their combat, nemesis and act tasks |
+| 02 §7.2 | Breath ring, poise on the target arc, act names, hunter drum | Come with their combat, grudge and act tasks |
 | 02 §7.2 | Message log above the prompt | Bottom left, under the controls card |
 | 02 §7.2 | L opens the log, but L also turns a stuck view | The log opens on L only while the mouse is captured |
 | 02 §5 | Card lists every use | Only uses that work today are listed (throwing weapons, armour decoys come with their tasks) |

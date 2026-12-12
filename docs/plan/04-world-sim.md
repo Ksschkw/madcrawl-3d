@@ -75,7 +75,7 @@ colour. Cap 400 puffs; when over, draw only cells within 25 m of the player.
 | WEB | spiders, webbing wand | `stuck` (3 struggles; a cut weapon frees in 1) | burnt (fire passes along webs fast), cut |
 | RUNE_TELEPORT | teleport potion thrown on empty floor, charm | whoever steps on it teleports to a random spot (once, then fades) | once |
 | RUNE_SANCTUARY | scroll of sanctity | monsters cannot enter | 30 s |
-| RUNE_ALARM | goblin trappers (nemesis trait) | makes noise 30 m when stepped on | once |
+| RUNE_ALARM | goblin trappers (grudge trait) | makes noise 30 m when stepped on | once |
 | GLYPH | machines (guardian puzzles) | guardians teleport between glyphs | never |
 | EMBERS | burnt oil, burnt hay | ignites whoever stands on it 20% per second | 8 s |
 
@@ -188,9 +188,9 @@ Rebuilding the cave mesh at runtime is too slow for web. Instead:
   nearest walkable cell to `pos`, take 3 + depth damage (unless levitating or `slowed`), land
   with shake 0.6, dust, `BigWord` "FELL!".
 - **Creatures and items**: when they fall, remove them and append to `Run.fallen` a record
-  `{kind, name_id (nemesis), hp, statuses, pos, items}`. When the next floor is built,
+  `{kind, name_id (grudge), hp, statuses, pos, items}`. When the next floor is built,
   `main._populate()` spawns them near `pos`, hurt by the same fall damage and `dazed` 3 s.
-  A boss you drop is waiting for you, hurt. A nemesis that falls remembers it.
+  A boss you drop is waiting for you, hurt. A grudge that falls remembers it.
 - Items thrown into a chasm do the same: they lie on the next floor at that spot.
 - On the last floor, chasms lead nowhere: they do not exist there.
 

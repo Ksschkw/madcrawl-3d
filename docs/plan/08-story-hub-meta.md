@@ -50,16 +50,16 @@ The full fight is now three phases with the Sun-Engine itself and a collapsing a
 
 1. The `death` mood (`13-art-direction.md` §6) freezes the world into a grey ink comic panel.
 2. Record the clone in `Profile.clones` (`01-architecture.md` §7): number, depth, cause in
-   words ("burned by Grik the Ankle-Biter's firebolt"), killer nemesis id or kind, position,
+   words ("burned by Grik the Ankle-Biter's firebolt"), killer grudge id or kind, position,
    build (weapon, armour, top 3 items used, habit counts), time, seed.
-3. Nemesis updates (`07-nemesis.md` §5): looting, promotion, epithet.
+3. Grudge updates (`07-grudge.md` §5): looting, promotion, epithet.
 4. **Bones:** store `{depth, pos, items (60% of your pack, one random item cursed: -1 enchant
    and a bad runic), note}` in `Profile.bones` (keep the last 5). In a later run, when a floor
    of that depth is built, 50% chance per stored bones (max one per floor): place the corpse in
    a room of the same act at the nearest walkable spot to `pos`, as a `bones` flavor room
    (`05-floors-and-machines.md` §8): a skeleton in your armour (placeholder: your armour model
    on a heap of bone balls), your items lying around it, and **your Hollow** guarding it
-   (`07-nemesis.md` §4) if that clone has a Hollow record. Taking the items removes those bones.
+   (`07-grudge.md` §4) if that clone has a Hollow record. Taking the items removes those bones.
 5. **The note** (owner: "some runs, the previous you left a message"): 40% of bones have a
    `lore_note` item with last words built from the death:
 
@@ -87,8 +87,8 @@ that slide in one after the other (0.25 s each):
 
 ## 4. Hollows
 
-Defined in `07-nemesis.md` §4. Placement: from floor 4, 1-2 Hollows per floor drawn from
-`Profile.nemeses` with `species: hollow` (prefer the most recent clones and those with high
+Defined in `07-grudge.md` §4. Placement: from floor 4, 1-2 Hollows per floor drawn from
+`Profile.grudges` with `species: hollow` (prefer the most recent clones and those with high
 grudge), plus the bones guardian. Killing a Hollow: one of its items, a memory fragment
 (category Hollows in §6, in order), +1 Sunshard.
 
@@ -101,7 +101,7 @@ cylinder, the glass slides down, a Lucid says the line for this death).
 Layout (built from `Look.part` and the steampunk prop builders of `13-art-direction.md` §3):
 a round brass chamber, 16 m across, warm light; a ring of vats (one cracked open: yours);
 three NPC stations; a **banner wall** with the standards of dead warchiefs and the names of
-killed nemeses (`07-nemesis.md` §9); the **archive desk**; the **lift** down to floor 1 (walk
+killed grudges (`07-grudge.md` §9); the **archive desk**; the **lift** down to floor 1 (walk
 in and pull the lever: a new run starts).
 
 ### The three Lucid (people built with `RiderAvatar` as `Person`s, hatted, faces with eyes only)
@@ -113,7 +113,7 @@ in and pull the lever: a new run starts).
 | **Chaplain Wick**, keeper of the little Engine shrine, a Lucid in a candle-crowned hood who is sure the Engine is a god and is cheerful about it | the shrine | the Decay ladder after the first win; one starting blessing per run (a weak boon, unlocked); reacts to how you died |
 
 Later NPCs (task E4, unlocked by fragments): **the Cook** (food unlocks), **a freed goblin**
-(if you spare and free a named goblin three times: it moves in and gossips about the nemesis
+(if you spare and free a named goblin three times: it moves in and gossips about the grudge
 roster), **a Lucid you freed from a pod** (each freed captive Lucid may appear in the hub).
 
 ### Hub talk (Hades-style: every death unlocks a short scene)
@@ -127,7 +127,7 @@ record and the profile:
 |---|---|
 | `deaths` (>=, ==), `first_death` | total clones |
 | `cause_kind` | fire, fall, gas, melee, named, ally, boss, trap, explosion |
-| `killer_kind`, `killer_named` | goblin, ogre, a specific nemesis rank |
+| `killer_kind`, `killer_named` | goblin, ogre, a specific grudge rank |
 | `depth` (==, >=), `best_depth` | |
 | `streak_same_cause` | died to fire 3 times in a row |
 | `freed_lucid`, `killed_lucid`, `spared` counts | what you did to their friends |
@@ -159,7 +159,7 @@ Archive's Fragments tab: 90 slots in 9 categories, found ones show title and tex
 show their trigger as a hint once you are close ("Found on floor 5 or deeper").
 
 Delivery: lore notes on the floor (read), **lore altars** (`05` §7: the choice between this
-fragment and a power item), Hollow kills (memories), bosses, nemesis events, deaths,
+fragment and a power item), Hollow kills (memories), bosses, grudge events, deaths,
 identifying items, solving machines, hub milestones. Each fragment is data in
 `game/data/lore.gd`: `{id, cat, title, trigger: {kind, value}, text}`. Triggers fire from `Bus`
 signals; a found fragment shows a toast and +1 Sunshard. Jam build: the first 40 (marked ★).
@@ -227,7 +227,7 @@ signals; a found fragment shows a toast and +1 Sunshard. Jam build: the first 40
 | fr_gob_06 | festival entered | Feast Day | "They roast what they catch and sing what they can't. Tonight they sing about you." |
 | ★ fr_gob_07 | a goblin surrenders | Begging | "Goblins beg loudly and in detail. This one lists its children. It has none. It lists them anyway." |
 | fr_gob_08 | spare 3 goblins | Debts | "A spared goblin owes a life. Goblins are very bad at debts and very good at remembering them." |
-| ★ fr_gob_09 | a nemesis learns a counter | They Watch | "They copy what works. You are what works." |
+| ★ fr_gob_09 | a grudge learns a counter | They Watch | "They copy what works. You are what works." |
 | fr_gob_10 | goblin worshipping a Hollow seen | New Gods | "They found a Hollow that would not die and built it a hat. Now it is a god. The hat helped." |
 | fr_gob_11 | power struggle seen | Succession | "Goblin law of succession: whoever is standing." |
 | fr_gob_12 | all goblin fragments | Their Song | "'Down where it's warm, where the big pot hums, we'll eat the shiny man when he comes.' You are the shiny man." |
@@ -283,7 +283,7 @@ signals; a found fragment shows a toast and +1 Sunshard. Jam build: the first 40
 |---|---|---|---|
 | ★ fr_dth_01 | die to fire | Ash | "Fire is honest. It tells you exactly what it wants." |
 | ★ fr_dth_02 | die by falling | Down | "There is always a floor eventually." |
-| ★ fr_dth_03 | die to a named nemesis | Known | "It knew your name. It knew your number, too." |
+| ★ fr_dth_03 | die to a named grudge | Known | "It knew your name. It knew your number, too." |
 | fr_dth_04 | die to your own Hollow | Again | "You were killed by the last you. It did not apologise. You wouldn't have." |
 | fr_dth_05 | die to gas | Breath | "You held it as long as you could. Which was not long." |
 | fr_dth_06 | die on floor 8 | So Close | "The hum was right there. The Lucid will hear about this." |
@@ -382,7 +382,7 @@ play style." Every build archetype must be **viable on floors 7-8**, not just fu
 4. **Pivots exist.** Commutation altars move enchants to a new item; shrines take charms for
    boons; the merchant buys. A build that is not working on floor 5 can become another.
 5. **Late encounter cards test archetypes without blanking them.** An act III card may contain
-   one counter to your top habit (the nemesis counters) but never two in one fight.
+   one counter to your top habit (the grudge counters) but never two in one fight.
 
 The skill tree (`14-levels-skills.md`) gives each archetype a second scaler: Steel for heavy
 melee, Shadow for finesse and thief, Ember for fire, Galvanics for storm and wands, Alchemy

@@ -36,7 +36,7 @@ game/data/statuses.gd
 game/data/substances.gd  (gas, puddle, terrain kinds)
 game/data/monsters.gd
 game/data/abilities.gd
-game/data/traits.gd      (nemesis traits)
+game/data/traits.gd      (grudge traits)
 game/data/machines.gd
 game/data/rooms.gd
 game/data/lore.gd
@@ -108,7 +108,7 @@ var item: Dictionary     # the definition that caused it, if any
 `Effects.apply(list: Array, ctx: EffectCtx)` runs each effect in order. Each verb is one
 static function `_v_<verb>(e: Dictionary, ctx: EffectCtx)`. Unknown verbs `push_error` and
 are skipped. Every verb emits `Bus.effect_applied(verb, ctx)` so achievements, lore triggers
-and the nemesis habit tracker can listen.
+and the grudge habit tracker can listen.
 
 Verbs (implement the first 15 in A2, the rest when an item needs them):
 
@@ -232,7 +232,7 @@ line for them, or a comment saying why nothing happens.**
 
 ## 6. Event bus (`game/bus.gd`, autoload `Bus`) — task A4
 
-Typed signals for things many systems care about. Systems emit; listeners (lore, nemesis,
+Typed signals for things many systems care about. Systems emit; listeners (lore, grudge,
 habits, coach, achievements, HUD) subscribe. Nothing else should hold references across
 systems.
 
@@ -250,7 +250,7 @@ signal machine_solved(machine_id: StringName, depth: int)
 signal machine_failed(machine_id: StringName, depth: int)
 signal room_entered(room_index: int, kind: StringName)
 signal stairs_taken(depth: int, how: StringName)    # stairs, chasm, descent potion
-signal nemesis_event(id: int, what: StringName)      # promoted, fled, returned, killed
+signal grudge_event(id: int, what: StringName)      # promoted, fled, returned, killed
 signal lore_found(id: StringName)
 ```
 
@@ -263,7 +263,7 @@ they also emit on the bus where a listener needs it.
 |---|---|---|
 | `Run` (memory only, autoload `game/run.gd`) | this clone's state: depth, inventory, statuses carried, identified items this run, the floor seeds, allies following, XP, level, learned skills and unspent points (`14-levels-skills.md`) | when the clone dies or wins |
 | `user://run.json` | a copy of `Run` written when a floor is entered (so a closed tab can continue) | deleted on death, and on load (strict permadeath: loading it deletes it, the run continues from memory) |
-| `Profile` (autoload `game/profile.gd`), `user://profile.json` | everything that survives death: deaths list (each clone's build and cause), bones, nemesis roster, lore found, unlocks, Sunshards, hub flags, lifetime habit counts, options | never, except "erase profile" in options |
+| `Profile` (autoload `game/profile.gd`), `user://profile.json` | everything that survives death: deaths list (each clone's build and cause), bones, grudge roster, lore found, unlocks, Sunshards, hub flags, lifetime habit counts, options | never, except "erase profile" in options |
 
 `Profile` writes atomically: write `profile.tmp.json`, then rename over the real one. Keep a
 `version` field; on load, migrate older versions with a `match version` chain. On web,
@@ -279,7 +279,7 @@ Profile shape (top level):
                "items": ["wand_firebolt"], "habits": {"fire": 14, "melee": 30}},
                "pos": [41.5, 0.0, 77.2], "seed": 123456, "won": false} ],
   "bones": [ {"depth": 3, "seed_floor": 998, "pos": [..], "items": [..], "note": "..."} ],
-  "nemeses": [ ... see 07-nemesis.md ... ],
+  "grudges": [ ... see 07-grudge.md ... ],
   "lore": {"fr_001": true},
   "unlocks": {"start_dagger": true},
   "sunshards": 40,
@@ -359,7 +359,7 @@ game/        defs.gd effects.gd effect_ctx.gd bus.gd profile.gd run.gd bag.gd st
 game/data/   the tables above
 sim/         grid_sim.gd rules.gd
 world/       machines/ (one script per machine kind: machine.gd base, then lever_gate.gd ...)
-creatures/   creature.gd monster.gd person.gd ally.gd hollow.gd nemesis.gd
+creatures/   creature.gd monster.gd person.gd ally.gd hollow.gd grudge.gd
 ui/          theme/ widgets/ radial.gd inventory.gd item_card.gd hud.gd pause.gd death.gd archive.gd
 hub/         hub.tscn hub.gd npc_talk.gd
 tools/       test_*.gd

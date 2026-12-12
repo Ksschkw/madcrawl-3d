@@ -137,6 +137,70 @@ func _eyes(at: Vector3, r: float, gap: float) -> void:
 		_pupils.append(p)
 
 
+## The body alone, for a pedestal or a celebration: no dungeon under it, no thinking.
+static func figure(the_kind: StringName) -> Monster:
+	var m := Monster.new()
+	m.kind = the_kind
+	m._def = Defs.monster(the_kind)
+	m.faction = m._def.get("faction", &"beast")
+	m.display_name = String(m._def.get("name", the_kind))
+	m.head_height = float(m._def.get("head_height", 1.2))
+	m.hit_radius = float(m._def.get("hit_radius", 0.5))
+	m._size = float(m._def.get("size", 1.0))
+	m.rng.seed = hash(the_kind)
+	m._parts = Node3D.new()
+	m.add_child(m._parts)
+	m.body = m._parts
+	m._build_body()
+	m._use_static(m._def.get("model", the_kind))
+	if m._def.has("tint"):
+		m._paint(&"tint", m._def.tint)
+	if m._def.has("paint"):
+		m._paint(&"paint", m._def.paint)
+	m._extras()
+	MonsterArmour.dress(m._model, the_kind, m.rng)
+	if m._model == null and m._static_model == null:
+		Look.bake(m._parts, "", 0.012)
+	m._parts.scale = Vector3.ONE * m._size
+	m.ready.connect(m.set_physics_process.bind(false))
+	m.ready.connect(m._idle_bob)
+	return m
+
+
+## A body with no clips of its own still breathes.
+func _idle_bob() -> void:
+	if _model != null:
+		return
+	var rest := _parts.scale
+	var tw := _parts.create_tween().set_loops()
+	tw.tween_property(_parts, ^"scale", rest * Vector3(1.03, 0.96, 1.03), 0.8).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(_parts, ^"scale", rest * Vector3(0.98, 1.03, 0.98), 0.8).set_trans(Tween.TRANS_SINE)
+
+
+## Crowing over a fallen clone: hops, twirls and waves whatever it holds, round and round.
+func celebrate() -> void:
+	for l: Label3D in find_children("*", "Label3D", true, false):
+		l.visible = false
+	if _model:
+		_model.anims.speed_scale = 1.0
+	var base := _parts.position.y
+	var rest := _parts.scale
+	var yaw := _parts.rotation.y
+	var tw := create_tween().set_loops().set_ignore_time_scale(true)
+	for i in 3:
+		tw.tween_callback(func() -> void:
+			if _model:
+				_model.restart([&"attack", &"slash", &"heavy"][i], 1.25))
+		tw.tween_property(_parts, ^"scale", rest * Vector3(1.15, 0.8, 1.15), 0.1)
+		tw.tween_property(_parts, ^"position:y", base + 0.45, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_parts, ^"scale", rest * Vector3(0.9, 1.15, 0.9), 0.2)
+		if i == 2:
+			tw.parallel().tween_property(_parts, ^"rotation:y", yaw + TAU, 0.4).from(yaw)
+		tw.tween_property(_parts, ^"position:y", base, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(_parts, ^"scale", rest, 0.12)
+		tw.tween_interval(0.35)
+
+
 ## Swaps the primitive body for a Meshy one, if its files are there.
 func _use_model(id: StringName) -> bool:
 	_model = CreatureModel.make(id)

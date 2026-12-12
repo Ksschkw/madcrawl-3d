@@ -18,7 +18,7 @@ unlocks can add new nodes to the tree (§6), which is what persists.
 | Source | XP |
 |---|---|
 | Kill | threat points of the monster (`11-balance.md` §3) x 8 |
-| Named nemesis kill | +80 (captain +150, warchief/boss as boss) |
+| Named grudge kill | +80 (captain +150, warchief/boss as boss) |
 | Mini-boss / act boss | 200 / 500 |
 | Floor reached (first time this run) | 50 |
 | Room discovered | 8 |
@@ -130,7 +130,7 @@ implementation uses `StatusSet` mods, `Effects` lists and move-slot data
   tree is chosen. Shrines now appear on every other floor (not every floor), since the tree
   gives a choice every level.
 - **Respec:** at a shrine, "Forget" refunds all points for 40 gold x level, once per floor.
-- **Hollows** (`07-nemesis.md` §4) get the actives of the clone they were (a Hollow from a
+- **Hollows** (`07-grudge.md` §4) get the actives of the clone they were (a Hollow from a
   Flame Blast clone uses Flame Blast).
 
 ## 5. UI: the constellation spell (`ui/skill_tree.gd`)

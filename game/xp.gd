@@ -216,10 +216,10 @@ func _on_creature_died(c: Creature, by: Node3D, _kind: StringName) -> void:
 		if bool(m_def.get("mutated", false)) or bool(m.get_meta(&"mutated", false)):
 			threat *= 1.6
 		amount = maxi(3, roundi(threat * 4.5))
-	var rank_val: Variant = m.get_meta(&"nemesis_rank", -1)
+	var rank_val: Variant = m.get_meta(&"grudge_rank", -1)
 	if (rank_val is int and int(rank_val) >= 2) or (rank_val is StringName and rank_val == &"captain") or m.kind == &"goblin_warchief":
 		amount += 60
-	elif (rank_val is int and int(rank_val) >= 0) or (rank_val is StringName and rank_val == &"named") or m.has_meta(&"nemesis_id"):
+	elif (rank_val is int and int(rank_val) >= 0) or (rank_val is StringName and rank_val == &"named") or m.has_meta(&"grudge_id"):
 		amount += 30
 	award(amount, &"kill")
 

@@ -15,7 +15,7 @@ var runic_known := false
 var affix: StringName = &""   ## wand affix
 var charges := 0              ## wands
 var known := false            ## this stack's enchant and runic are known (not the kind)
-var uid := 0                  ## unique per run, for nemesis looting and bones
+var uid := 0                  ## unique per run, for grudge looting and bones
 
 
 static func make(the_id: StringName, n := 1) -> ItemStack:

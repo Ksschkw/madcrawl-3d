@@ -20,7 +20,7 @@ world to grey ink). Menus are diegetic spell circles that slow time; health is a
 magic bar. Full detail in `docs/plan/13-art-direction.md` and
 `docs/plan/02-ui-inventory-radial.md`; images in `docs/references/`.
 
-**The build plan** for everything below (items, combat, nemesis, story, hub, machines) is
+**The build plan** for everything below (items, combat, grudge, story, hub, machines) is
 `docs/plan/README.md`.
 
 ## What makes Brogue fun (read from BrogueCE 1.15.1 source)

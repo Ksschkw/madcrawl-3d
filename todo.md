@@ -13,5 +13,5 @@
 ## Milestone 3 — Reactive World, 8 Floors in 3 Acts, Machines
 - [ ] Read `04-world-sim.md` and `05-floors-and-machines.md`, implement `C1-C7` + verify.
 
-## Milestone 4 — AI/Patrols, Nemesis, Story/Hub/Archive, Bosses, Factions, Web/45fps
+## Milestone 4 — AI/Patrols, Grudge, Story/Hub/Archive, Bosses, Factions, Web/45fps
 - [ ] Read `07`, `08`, `09`, `11`, `15`, `16`; implement `D1-D10`, `G1-G3/G5`, `H4`, `J1-J4`, `K1-K5`, `docs/story/STORY.md`, creature pipeline & web/perf check.

@@ -255,6 +255,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_throwtest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--shineshot"):
 		_shineshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--deathshot"):
+		_deathshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--monstersheet"):
 		_monster_sheet.call_deferred()
 	elif OS.get_cmdline_user_args().has("--roomshot"):
@@ -862,6 +864,37 @@ func _monster_sheet() -> void:
 	out.store_string(JSON.stringify(rows))
 	out.close()
 	print("MONSTERSHEET done %d" % rows.size())
+	get_tree().quit()
+
+
+## A goblin kills the clone; each step of what follows is photographed.
+## Run: godot --path . -- --deathshot
+func _deathshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(s: float) -> void:
+		await get_tree().create_timer(s, true, false, true).timeout
+	await wait.call(1.0)
+	var at := map.cell_of(player.global_position)
+	for d: Vector2i in [Vector2i(0, -2), Vector2i(0, 2), Vector2i(2, 0), Vector2i(-2, 0), Vector2i(1, 1)]:
+		if map.walkable(at + d):
+			at += d
+			break
+	var foe := _monster(at, &"goblin_berserker")
+	await wait.call(0.3)
+	player.take_hit(999.0, foe, Vector3.ZERO, &"cut")
+	await wait.call(4.2)
+	_save_shot("user://shots/death_1_report.png")
+	await _tap(KEY_SPACE)
+	await wait.call(1.3)
+	await RenderingServer.frame_post_draw
+	_save_shot("user://shots/death_2_crow.png")
+	await wait.call(0.33)
+	await RenderingServer.frame_post_draw
+	_save_shot("user://shots/death_2_crow_b.png")
+	await _tap(KEY_SPACE)
+	await wait.call(1.2)
+	_save_shot("user://shots/death_3_summary.png")
+	print("DEATHSHOT done flow=%s" % DeathFlow.active)
 	get_tree().quit()
 
 
@@ -2314,14 +2347,14 @@ func _populate() -> void:
 				escort._patrol_i = 1 % loop.size()
 				escort.go_to(escort.patrol_loop[escort._patrol_i])
 			pat_i += 1
-	var nem := Nemesis.pick_for_floor(depth, rng)
+	var nem := Grudge.pick_for_floor(depth, rng)
 	if not nem.is_empty():
 		for room in map.rooms:
 			if room.role not in [&"start", &"vault", &"rest"] and not room.cells.is_empty():
 				var nm := _monster(room.centre, StringName(nem.get("species", "goblin")))
-				Nemesis.apply_to_monster(nm, nem)
+				Grudge.apply_to_monster(nm, nem)
 				if int(nem.get("rank", 0)) >= 1 and hud:
-					hud.hint("%s (Rank %d %s) stalks this floor!" % [nm.display_name, int(nem.get("rank", 0)) + 1, Nemesis.rank_title(int(nem.get("rank", 0)))], 4.5)
+					hud.hint("%s (Rank %d %s) stalks this floor!" % [nm.display_name, int(nem.get("rank", 0)) + 1, Grudge.rank_title(int(nem.get("rank", 0)))], 4.5)
 				break
 	if OS.get_cmdline_user_args().is_empty():
 		var bones_list: Array = Profile.data.get("bones", [])
@@ -2929,14 +2962,14 @@ func _flash(at: Vector3, power: float) -> void:
 func _on_creature_died(c: Creature) -> void:
 	if c is Person:
 		witness(&"angry", c)
-	var nid := String(c.get_meta(&"nemesis_id", ""))
+	var nid := String(c.get_meta(&"grudge_id", ""))
 	if nid != "":
-		Nemesis.mark_dead(nid)
+		Grudge.mark_dead(nid)
 		if player_alive():
 			player.gold += 50
-			player.said.emit("NEMESIS SLAIN (+50g)")
-			if not Nemesis.last_promotion.is_empty():
-				var lp := Nemesis.last_promotion
+			player.said.emit("GRUDGE SLAIN (+50g)")
+			if not Grudge.last_promotion.is_empty():
+				var lp := Grudge.last_promotion
 				var msg := "PROMOTED: %s rose to %s!" % [String(lp.get("name", "")), String(lp.get("rank_name", "Captain"))]
 				player.said.emit(msg)
 				if hud:
@@ -2994,13 +3027,6 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_R and (not player_alive() or Run.won):
-		Run.new_run()
-		Transition.run(get_tree(), get_tree().reload_current_scene, "FLOOR 1")
-	if event is InputEventKey and event.pressed and event.keycode == KEY_B and (not player_alive() or Run.won):
-		if Lab.active:
-			Lab.restore()
-		Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://hub/hub.tscn"), "CAMP")
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F3:
 		hud.toggle_perf()
 

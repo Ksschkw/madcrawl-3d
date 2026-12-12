@@ -46,9 +46,9 @@ Slots (extend `RiderPart` slot names if one is missing):
 | `overlay` | scars, warpaint, dirt (shader layers, not meshes) | same |
 
 Armour items (`03-items.md` §4) list which slots they fill, so wearing plate shows plate on
-Hollows and on your bones, and goblins that loot you **wear your armour** (`07-nemesis.md`).
+Hollows and on your bones, and goblins that loot you **wear your armour** (`07-grudge.md`).
 
-## 3. Goblin faces and scars (for the nemesis system)
+## 3. Goblin faces and scars (for the grudge system)
 
 Owner: "goblins that can change faces and have scars".
 
@@ -62,9 +62,9 @@ Owner: "goblins that can change faces and have scars".
   write `shaders/goblin_skin.gdshader`): a scar atlas texture with 8 scars painted in the head's
   UV space (1024 px, black strokes on transparent), selected by a uniform bitmask
   `scars` (bit per scar); a warpaint atlas with 4 patterns tinted by the banner colour. A
-  nemesis with 2 scars sets 2 bits. No new meshes per individual.
+  grudge with 2 scars sets 2 bits. No new meshes per individual.
 - Until Meshy heads exist, the placeholder goblin does the same with `Look.part`: thin dark
-  boxes for scars, a coloured box for warpaint (`07-nemesis.md` §2).
+  boxes for scars, a coloured box for warpaint (`07-grudge.md` §2).
 
 ## 4. Meshy pipeline (task E5; credits are the entrant's: confirm the account first)
 

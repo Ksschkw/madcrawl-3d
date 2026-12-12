@@ -1,6 +1,6 @@
-class_name Nemesis
-## Persisted enemy champions across clone deaths (docs/plan/07-nemesis.md).
-## Lives inside Profile.data.nemeses (cap 40). Handles naming, traits, promotions, counters,
+class_name Grudge
+## Persisted enemy champions across clone deaths (docs/plan/07-grudge.md).
+## Lives inside Profile.data.grudges (cap 40). Handles naming, traits, promotions, counters,
 ## succession, hunter bands, looting the player's weapon/armour, and run serialization.
 
 const MAX_ROSTER := 40
@@ -8,14 +8,29 @@ const MAX_ROSTER := 40
 static var last_promotion := {}
 
 
+## What a promoted monster has to show for itself, in one line.
+static func describe(entry: Dictionary) -> String:
+	if entry.is_empty():
+		return ""
+	var bits := PackedStringArray()
+	for t: String in entry.get("traits", []):
+		var def: Dictionary = TraitsData.TRAITS.get(StringName(t), {})
+		bits.append(String(def.get("name", t.capitalize())))
+	var said := ", ".join(bits)
+	var stolen := String(entry.get("stolen", ""))
+	if stolen != "":
+		said += "  •  now carries your %s" % String(Defs.item(StringName(stolen)).get("name", stolen))
+	return said
+
+
 static func rank_title(r: int) -> String:
 	return String(TraitsData.RANKS[clampi(r, 0, TraitsData.RANKS.size() - 1)])
 
 
 static func roster() -> Array:
-	if not Profile.data.has("nemeses") or not (Profile.data.nemeses is Array):
-		Profile.data["nemeses"] = []
-	return Profile.data["nemeses"]
+	if not Profile.data.has("grudges") or not (Profile.data.grudges is Array):
+		Profile.data["grudges"] = []
+	return Profile.data["grudges"]
 
 
 static func active_list() -> Array:
@@ -47,7 +62,7 @@ static func record_killer(killer: Node3D, depth: int, stolen_weapon: StringName 
 	var m := killer as Monster
 	if m.kind in BOSS_KINDS:
 		return {}
-	var nid := String(m.get_meta(&"nemesis_id", ""))
+	var nid := String(m.get_meta(&"grudge_id", ""))
 	if nid != "":
 		var existing := find_id(nid)
 		if not existing.is_empty():
@@ -82,8 +97,8 @@ static func record_killer(killer: Node3D, depth: int, stolen_weapon: StringName 
 		"scars": [],
 	}
 	list.append(entry)
-	last_promotion = {"name": full_name, "rank": 0, "rank_name": rank_title(0), "new": true}
-	Bus.nemesis_event.emit(0, &"promoted")
+	last_promotion = {"id": id, "name": full_name, "rank": 0, "rank_name": rank_title(0), "new": true}
+	Bus.grudge_event.emit(0, &"promoted")
 	if list.size() > MAX_ROSTER:
 		_trim_roster(list)
 	Profile.save()
@@ -108,8 +123,8 @@ static func promote(entry: Dictionary) -> void:
 	if not ctrs.has(hab):
 		ctrs.append(hab)
 	entry["counters"] = ctrs
-	last_promotion = {"name": String(entry.get("name", "Nemesis")), "rank": r + 1, "rank_name": rank_title(r + 1), "new": false}
-	Bus.nemesis_event.emit(r + 1, &"promoted")
+	last_promotion = {"id": String(entry.get("id", "")), "name": String(entry.get("name", "?")), "rank": r + 1, "rank_name": rank_title(r + 1), "new": false}
+	Bus.grudge_event.emit(r + 1, &"promoted")
 
 
 static func mark_dead(nid: String) -> Dictionary:
@@ -174,7 +189,7 @@ static func hunter_cap(depth: int) -> int:
 static func apply_to_monster(m: Monster, entry: Dictionary) -> void:
 	if m == null or entry.is_empty():
 		return
-	m.set_meta(&"nemesis_id", String(entry.id))
+	m.set_meta(&"grudge_id", String(entry.id))
 	var r := int(entry.get("rank", 0))
 	var prefix: String = "" if r == 0 else (String(TraitsData.RANKS[mini(r, 2)]) + " ")
 	m.display_name = prefix + String(entry.name)
@@ -199,4 +214,4 @@ static func apply_to_monster(m: Monster, entry: Dictionary) -> void:
 			m.statuses.add(&"fire_immune", 999999.0)
 	if entry.get("stolen", "") != "":
 		m.set_meta(&"stolen_weapon", StringName(entry.stolen))
-	m.set_meta(&"nemesis_rank", r)
+	m.set_meta(&"grudge_rank", r)

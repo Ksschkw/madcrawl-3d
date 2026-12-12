@@ -2,7 +2,7 @@ class_name HubRoom
 extends Node3D
 ## The Lucid Hub / Vat Room (docs/plan/08-story-hub-meta.md §4).
 ## Walkable 3D shelter with Mother Brass (Sunshards shop), The Archivist (Lore Archive),
-## Chaplain Wick, Nemesis Bounty Board, and the Stairwell into Depth 1.
+## Chaplain Wick, Grudge Bounty Board, and the Stairwell into Depth 1.
 
 var panel: Control
 var _selected_npc: StringName = &"mother"
@@ -114,8 +114,8 @@ func _refresh() -> void:
 	var shards := int(Profile.data.get("sunshards", 0))
 	var clones := (Profile.data.get("clones", []) as Array).size()
 	var lore_count := (Profile.data.get("lore", {}) as Dictionary).size()
-	_stats_lbl.text = "Sunshards: %d  |  Clones: %d  |  Lore: %d/%d  |  Nemeses: %d" % [
-		shards, clones, lore_count, LoreData.FRAGMENTS.size(), Nemesis.active_list().size()]
+	_stats_lbl.text = "Sunshards: %d  |  Clones: %d  |  Lore: %d/%d  |  Grudges: %d" % [
+		shards, clones, lore_count, LoreData.FRAGMENTS.size(), Grudge.active_list().size()]
 	_dialog_lbl.text = "\"%s\"" % HubLines.line_for(_selected_npc, clones, Run.depth)
 	for c in _list_box.get_children():
 		_list_box.remove_child(c)
@@ -167,9 +167,9 @@ func _refresh() -> void:
 			lbl.modulate = GameTheme.PAPER if known else Color(0.45, 0.45, 0.45)
 			_list_box.add_child(lbl)
 	else:
-		var nem_list := Nemesis.active_list()
+		var nem_list := Grudge.active_list()
 		if nem_list.is_empty():
-			_list_box.add_child(GameTheme.label("No active Nemeses stalking the shafts yet.", &"Body18"))
+			_list_box.add_child(GameTheme.label("No active Grudges stalking the shafts yet.", &"Body18"))
 		for e: Dictionary in nem_list:
 			var r_name: String = TraitsData.RANKS[mini(int(e.get("rank", 0)), 2)]
 			var txt := "[%s] %s (%s) — Kills: %d  |  Traits: %s  |  Counters: %s" % [

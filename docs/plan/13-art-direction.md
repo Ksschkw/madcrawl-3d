@@ -54,7 +54,7 @@ leans this way; set the ambient colour per act from this table.
   the hand-painted feel of refs 01 and 02.
 - **Ink outlines** (`shaders/ink_outline.gdshader`, inverted hull, exists) on characters,
   creatures, items and props; **not** on cave walls (too noisy). Outline width 0.008-0.012 as
-  now; thicker (0.02) on the player's current target and named nemeses.
+  now; thicker (0.02) on the player's current target and named grudges.
 - **Steampunk dressing** (new `Props` builders, all primitives): pipe runs (cylinders with
   flange rings along walls), valve wheels (torus from a lathe), pressure gauges (flat
   cylinder, white face, red needle), riveted plates (box with small ball rivets), gear wheels
@@ -92,7 +92,7 @@ expression can be changed".
     | neutral | 15% closed | 0% | normal, tracks the player (exists) | idle |
     | angry | 40% closed, tilted 20° down toward the nose | 10% | small | HUNT, attacking |
     | scared | 0% (wide) | 0% | tiny, shaking | FLEE, PANIC, surrender |
-    | sly | 55% closed, flat | 25% | to one side | thieves, sneaking, a nemesis that learned a counter |
+    | sly | 55% closed, flat | 25% | to one side | thieves, sneaking, a grudge that learned a counter |
     | happy | 10% | 45% (curved up) | normal | allies pleased, festival, the Lucid talking |
     | pained | 50%, tilted up toward the nose | 20% | normal | hit, low health |
     | dazed | random each eye | | spinning (exists as stars) | dazed, stagger |
@@ -107,7 +107,7 @@ expression can be changed".
     by the hat brim), then add the eye parts on the `Head` bone.
 - **Goblins stay recognisable without noses or mouths:** head shape, ear size and angle,
   skin tint, eye size and spacing, scars across the face, warpaint stripes and headgear carry
-  each nemesis's identity (`07-nemesis.md` §2). Their eyes are the most expressive in the game.
+  each grudge's identity (`07-grudge.md` §2). Their eyes are the most expressive in the game.
 - **Armour as strapped-on pieces** (ref 04): plates, pauldrons and helmets are separate parts,
   so armour break (`12-combat.md` §5) can pop them off.
 

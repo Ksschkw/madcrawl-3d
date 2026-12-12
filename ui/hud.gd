@@ -450,10 +450,6 @@ var _full_list: VBoxContainer
 var _controls: InkPanel
 var _controls_t := 14.0
 var _banner: InkPanel
-var _card: InkPanel
-var _card_title: Label
-var _card_text: Label
-var _card_stats: GridContainer
 var _perf: Label
 var _bench_label: Label
 var _fade: ColorRect
@@ -573,29 +569,6 @@ func setup(w: Node) -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		words.add_child(l)
 	_banner.visible = false
-
-	_card = _centre_panel(760)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override(&"separation", 16)
-	_card.add_child(col)
-	_card_title = GameTheme.label("", &"Title54")
-	_card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_card_title)
-	_card_text = GameTheme.label("", &"Body24", true)
-	_card_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_card_text)
-	_card_stats = GridContainer.new()
-	_card_stats.columns = 3
-	_card_stats.add_theme_constant_override(&"h_separation", 12)
-	_card_stats.add_theme_constant_override(&"v_separation", 12)
-	_card_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(_card_stats)
-	var replay_row := HBoxContainer.new()
-	replay_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_ignore(replay_row)
-	replay_row.add_child(KeyHint.new("R", "play again"))
-	replay_row.add_child(KeyHint.new("B", "Vat Room Hub"))
-	col.add_child(replay_row)
 
 	_full_log = _centre_panel(820)
 	_full_log.set_badge(&"scroll", GameTheme.TORCH)
@@ -813,80 +786,13 @@ func objective(text: String) -> void:
 
 
 func show_death() -> void:
-	_card.set_badge(&"skull", GameTheme.BLOOD)
-	_card_title.add_theme_color_override(&"font_color", GameTheme.BLOOD)
-	_populate_stats()
-	var cause := Run.cause if Run.cause != "" else "the dungeon"
-	var body := "Killed by %s." % cause
-	if not Nemesis.last_promotion.is_empty():
-		var lp := Nemesis.last_promotion
-		if bool(lp.get("new", false)):
-			body += "\n\nNEMESIS PROMOTED: %s became %s (Rank 1)!" % [String(lp.get("name", "")), String(lp.get("rank_name", "Named"))]
-		else:
-			body += "\n\nPROMOTED: %s rose to %s (Rank %d)!" % [String(lp.get("name", "")), String(lp.get("rank_name", "Captain")), int(lp.get("rank", 1)) + 1]
-	_show_card("YOU DIED", body)
+	_hint.visible = false
+	DeathFlow.start(world, false)
 
 
 func show_victory() -> void:
-	_card.set_badge(&"sunshard", GameTheme.TORCH)
-	_card_title.add_theme_color_override(&"font_color", GameTheme.BETTER)
-	_populate_stats()
-	_show_card("YOU ESCAPED", "You made it out of the depths alive.")
-
-
-func _populate_stats() -> void:
-	for c in _card_stats.get_children():
-		c.queue_free()
-	var s := int(Run.seconds)
-	var rows := [
-		[&"torch", "Floor", "%d / %d" % [Run.depth, Run.MAX_DEPTH], GameTheme.ARCANE],
-		[&"gold", "Gold", "%d" % world.player.gold, Color("b08d4c")],
-		[&"skull", "Kills", "%d" % Run.kills, GameTheme.BLOOD],
-		[&"weapon", "Smashed", "%d" % Run.smashed, GameTheme.INK],
-		[&"hasted", "Time", "%d:%02d" % [s / 60, s % 60], GameTheme.BETTER],
-		[&"seed", "Seed", "%d" % Run.run_seed, Color("6b563c")],
-	]
-	for entry: Array in rows:
-		_card_stats.add_child(_stat_tile(entry[0], entry[1], entry[2], entry[3]))
-
-
-func _stat_tile(icon_id: StringName, label_txt: String, value_txt: String, accent: Color) -> PanelContainer:
-	var tile := PanelContainer.new()
-	tile.theme_type_variation = &"Inner"
-	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ignore(tile)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 10)
-	_ignore(row)
-	tile.add_child(row)
-	var pic := TextureRect.new()
-	pic.texture = GameTheme.icon(icon_id)
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.custom_minimum_size = Vector2(28, 28)
-	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pic.modulate = accent
-	_ignore(pic)
-	row.add_child(pic)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override(&"separation", 0)
-	_ignore(col)
-	row.add_child(col)
-	var k := GameTheme.label(label_txt, &"Small")
-	k.add_theme_color_override(&"font_color", Color(GameTheme.INK, 0.72))
-	col.add_child(k)
-	var v := GameTheme.label(value_txt, &"Bold")
-	v.add_theme_font_size_override(&"font_size", 22)
-	col.add_child(v)
-	return tile
-
-
-func _show_card(heading: String, text: String) -> void:
-	_card_title.text = heading
-	_card_text.text = text
 	_hint.visible = false
-	_hint_t = 0.0
-	_card.pop_in()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	DeathFlow.start(world, true)
 
 
 func toggle_perf() -> void:
@@ -1028,7 +934,7 @@ func _process(delta: float) -> void:
 	_place_prompt(p)
 
 	_banner.visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and p.hp > 0.0 and not world._bench \
-		and not SpellCircle.any_open() and not _full_log.visible and not _prompt.visible and not _card.visible
+		and not SpellCircle.any_open() and not _full_log.visible and not _prompt.visible and not DeathFlow.active
 	if _hint_t > 0.0:
 		_hint_t -= delta
 		if _hint_t <= 0.0:
@@ -1047,7 +953,7 @@ func _process(delta: float) -> void:
 ## "[E] Take axe", floating at the thing, kept on screen.
 func _place_prompt(p: Player) -> void:
 	_prompt.visible = visible and p.focus_text != "" and p.focus != null and is_instance_valid(p.focus) \
-		and p.hp > 0.0 and not SpellCircle.showing() and not _card.visible and not CompareCard.open_now
+		and p.hp > 0.0 and not SpellCircle.showing() and not DeathFlow.active and not CompareCard.open_now
 	var loot: Loot = p.focus as Loot if _prompt.visible else null
 	if loot != _named:
 		if _named != null and is_instance_valid(_named):

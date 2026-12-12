@@ -1,9 +1,9 @@
-# 07. Nemesis: goblins and Hollows that remember you
+# 07. Grudge: goblins and Hollows that remember you
 
 Skills to invoke first: `godot-prompter:save-load`, `godot-prompter:state-machine`,
 `godot-prompter:godot-ui` (the panel), `godot-prompter:event-bus`.
 
-The idea (Shadow of Mordor's nemesis system, in a Brogue dungeon): some monsters are
+The idea (Shadow of Mordor's grudge system, in a Brogue dungeon): some monsters are
 **named individuals** stored in the profile. They have traits, ranks and grudges, they learn
 counters to how you play, they take your things when they kill you, they run away, heal and
 come back scarred. The same system runs the **Hollows** (failed clones of the Knight,
@@ -14,7 +14,7 @@ pool later (task E3).
 
 ## 1. The record — task D4
 
-`Profile.nemeses: Array[Dictionary]`. One record per named individual:
+`Profile.grudges: Array[Dictionary]`. One record per named individual:
 
 ```json
 {
@@ -28,7 +28,7 @@ pool later (task E3).
   "kills": 1,                        // clones it has killed
   "met": 3,                          // runs it has appeared in
   "home_depth": 2,
-  "rival": 9, "bond": -1,            // other nemesis ids or -1
+  "rival": 9, "bond": -1,            // other grudge ids or -1
   "face_seed": 88123, "banner": "#c23b22",
   "history": ["Killed Clone #4 on floor 2 with your own axe.", "Fled from Clone #5."],
   "born_run": 3
@@ -68,7 +68,7 @@ same parameters.
 
 ## 4. Hollows (the clone side)
 
-A Hollow is a nemesis record with `species: "hollow"`, made when a clone dies (`08` §3). Its
+A Hollow is a grudge record with `species: "hollow"`, made when a clone dies (`08` §3). Its
 traits come from **your build** in that run (`Profile.clones[n].build`): it wields your
 weapon, wears your armour, carries 1-2 of your items, and fights with your top habit:
 
@@ -97,7 +97,7 @@ escapes (taking stairs while a monster hunts you), potions drunk in fights, kill
 kills by falling, kills by gas. Update from `Bus` signals (`creature_died`, `item_used`,
 `stairs_taken`).
 
-When a nemesis is created or promoted, it gets one **counter trait** for your top habit with
+When a grudge is created or promoted, it gets one **counter trait** for your top habit with
 chance 60%:
 
 | Top habit | Counter trait it gets |
@@ -123,7 +123,7 @@ is the "show your work" rule.
 When a clone dies to a creature:
 - if the killer is named, it takes up to 2 items from your pack (in order: your weapon if
   its damage is higher than its own, your best wand, one unknown potion, else random);
-- if the killer is a plain goblin (or any `nemesis: true` monster), it **becomes named**: a
+- if the killer is a plain goblin (or any `grudge: true` monster), it **becomes named**: a
   grunt with a name, a trait, an epithet from the deed, and the items above;
 - epithet from the deed: killed with fire "Torch", with your own weapon "<Weapon>-Taker", by
   a fall "the Pusher", by a backstab "Knife-in-the-Dark", while you were fleeing "Back-Biter".
@@ -241,14 +241,14 @@ leads:
 
 ## 11. Keeping it fair and cheap
 
-- Named individuals are ordinary `Monster`s with `nemesis_id` set; no extra per-frame cost.
+- Named individuals are ordinary `Monster`s with `grudge_id` set; no extra per-frame cost.
 - At most 3 named per floor plus hunters.
 - Every behaviour is explained once: by a bark, a toast, or the panel.
 
 ## 12. Tests
 
-`tools/test_nemesis.gd` (headless, no scene): fakes 10 runs with scripted deaths and checks:
+`tools/test_grudge.gd` (headless, no scene): fakes 10 runs with scripted deaths and checks:
 a plain killer becomes named with the right epithet and items; promotions follow §3; counters
 follow the habit table; the roster never exceeds 40; hunters respect §7 caps and the ease-off;
 succession picks the right captain; the save round-trips through JSON. Print
-`NEMESISTEST runs=10 named=… promotions=… hunters=… errors=0`.
+`GRUDGETEST runs=10 named=… promotions=… hunters=… errors=0`.

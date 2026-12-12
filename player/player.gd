@@ -17,6 +17,7 @@ signal quick_used(slot: int)
 signal hit_landed(at: Vector3, amount: float, creature: Creature)
 
 var world: Node
+var killed_by: Node3D          ## who finished this clone, for the screens after
 var hp := 30.0
 var max_hp := 30.0
 var breath := 100.0
@@ -2163,13 +2164,14 @@ func status_started(id: StringName) -> void:
 func _die(by: Node3D, kind: StringName) -> void:
 	hp = 0.0
 	_show_held()                  # let go, so the body can fall
+	killed_by = by
 	# what the clone was wearing, for the record
 	Run.weapon_id = weapon_id
 	Run.armor_id = armor_id
 	if by is Creature and is_instance_valid(by):
 		Run.cause = (by as Creature).display_name
-		Nemesis.record_killer(by, Run.depth, weapon_id)
-		if (by as Creature).has_meta(&"nemesis_id"):
+		Grudge.record_killer(by, Run.depth, weapon_id)
+		if (by as Creature).has_meta(&"grudge_id"):
 			if LoreData.unlock_fragment(&"fr_dth_03"):
 				Bus.lore_found.emit(&"fr_dth_03")
 	else:
@@ -2187,11 +2189,6 @@ func _die(by: Node3D, kind: StringName) -> void:
 	while bones_list.size() > 5:
 		bones_list.pop_front()
 	Profile.data["bones"] = bones_list
-	var clones_list: Array = Profile.data.get("clones", [])
-	clones_list.append({"depth": Run.depth, "cause": Run.cause, "kills": Run.kills})
-	if clones_list.size() > 25:
-		clones_list.pop_front()
-	Profile.data["clones"] = clones_list
 	Profile.data["sunshards"] = int(Profile.data.get("sunshards", 0)) + maxi(1, Run.depth / 2)
 	Profile.save()
 	statuses.clear()

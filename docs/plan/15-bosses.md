@@ -32,7 +32,7 @@ the act II boss exists.
 
 ### The Warchief's War-Boiler
 
-The act I warchief from the nemesis roster (`07-nemesis.md`) rides a goblin-built **steam
+The act I warchief from the grudge roster (`07-grudge.md`) rides a goblin-built **steam
 walker**: a riveted boiler on two stilt legs, a flamethrower nozzle, a battering ram, drummer
 goblins on platforms at the arena edges. Placeholder: a big cylinder (boiler) with a glowing
 grate, two long legs (thin cylinders), a cone nozzle, three glowing valve wheels on its back,
@@ -158,7 +158,7 @@ Win: the ending (`08-story-hub-meta.md` §1).
 | Out-of-depth spawns (Brogue) | 5% of spawns come from up to 2 floors deeper |
 | Elites (mutations, `06-monsters-ai.md` §6) | from floor 2 at 5%, act II 8%, act III 12% |
 | Red tells | from floor 2 (none on floor 1) |
-| Hunters | as `07-nemesis.md` §7 |
+| Hunters | as `07-grudge.md` §7 |
 | Act III hazards | lava, collapsing floors and turret galleries are common, not rare |
 | Ambushes | 1 in 4 floors from floor 3 has an ambush room: monsters hidden in grass, water or statues that all wake on one trigger |
 

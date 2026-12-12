@@ -27,7 +27,7 @@ static func fresh() -> Dictionary:
 		"version": VERSION,
 		"clones": [],
 		"bones": [],
-		"nemeses": [],
+		"grudges": [],
 		"lore": {},
 		"unlocks": {},
 		"sunshards": 0,
@@ -55,6 +55,10 @@ func load_file() -> void:
 
 
 static func migrate(d: Dictionary) -> Dictionary:
+	# promoted monsters were saved under another key before they were called grudges
+	var old := "neme" + "ses"
+	if d.has(old) and not d.has("grudges"):
+		d["grudges"] = d[old]
 	var v := int(d.get("version", 0))
 	match v:
 		0:
@@ -82,7 +86,7 @@ func save() -> bool:
 
 func _on_player_died(_by: Node3D, _kind: StringName, cause: String) -> void:
 	data.clones.append({
-		"n": data.clones.size() + 1, "depth": Run.depth, "cause": cause, "seed": Run.run_seed,
+		"n": data.clones.size() + 1, "depth": Run.depth, "cause": cause, "seed": Run.run_seed, "kills": Run.kills,
 		"build": {"weapon": String(Run.weapon_id), "armour": String(Run.armor_id)}, "won": false,
 	})
 	while data.clones.size() > MAX_CLONES:

@@ -14,7 +14,7 @@ order, and while act 3 is unfinished, set `MAX_DEPTH := 6` and end the run at th
 
 | Act | Floors | Name | Look | Who lives there | Boss (last floor of the act) |
 |---|---|---|---|---|---|
-| I | 1-3 | **The Warrens** | the upper works, dug out by goblins: warm rock, hay, camps, torches | goblins (and their nemesis ranks), rats, kobolds, jackals, monkeys, bloats, mimics | floor 3, one of: **the Warchief's War-Boiler** (the nemesis warchief on a steam walker) or **the Great Cube** (`15-bosses.md` §2) |
+| I | 1-3 | **The Warrens** | the upper works, dug out by goblins: warm rock, hay, camps, torches | goblins (and their grudge ranks), rats, kobolds, jackals, monkeys, bloats, mimics | floor 3, one of: **the Warchief's War-Boiler** (the grudge warchief on a steam walker) or **the Great Cube** (`15-bosses.md` §2) |
 | II | 4-6 | **The Drowned Works** | flooded machine halls, fungus, bogs, chasms, blue cold light | eels, bog monsters, ogres and shamans, spiders, acid mounds, wraiths, pink jellies, centipedes, Hollows begin | floor 6, one of: **the Lich of the Drowned Archive** (with her phylactery hidden on the floor) or **the Drowned Horror** (`15-bosses.md` §3) |
 | III | 7-8 | **The Hollow Court** | the Sun-Engine's halls: brass, glass vats, lava furnaces, white-gold light | Hollows (past clones), sentinels, golems, flamedancers, salamanders, vampires, the Lucid in pods | floor 8: **the First Hollow and the Sun-Engine**, three phases (`15-bosses.md` §5) |
 
@@ -42,7 +42,7 @@ New kinds to add to `KINDS` (shape, radius, height, colour) and to `Flora._dress
 
 | Kind | Shape | Dressing (placeholder props) | What it is for |
 |---|---|---|---|
-| `warren` | cluster | low tunnels, hay, goblin bunks (boxes), drums | goblin den: a nemesis captain lives here |
+| `warren` | cluster | low tunnels, hay, goblin bunks (boxes), drums | goblin den: a grudge captain lives here |
 | `barracks` | ruin | racks of spears, a standard, tables | a goblin squad with a captain |
 | `lake` | lobed | big pool with DEEP_WATER middle, shore grass | eels, swimming risk, freeze tactics |
 | `bog` | cluster | MUD cells, methane seeds, dead trees (tubes) | bog monsters, gas |
@@ -156,7 +156,7 @@ different system (fire, chasm, an ally, a wand, a skip like tunneling).
 | ★ `monkey_thief` | a monkey holds the key and runs when it sees you, to its den | catch it: net, throw, slow, corner it | follow it to the den (with stolen loot from other monkeys); food lure | |
 | ★ `statuary` | key on an altar among 4-6 statues; taking it wakes 2-3 of them (living statues) | fight | detect magic shows which are alive; shatter them before taking it | |
 | ★ `explosive_situation` | METHANE vents in the room and a pilot light (brazier) that a pressure plate near the altar knocks over | avoid the plate (search shows it) | set it off on purpose from outside, then walk in | boom |
-| ★ `captain_key` | a nemesis captain carries the key (see `07-nemesis.md`) | kill him | steal it (thieving charm, monkey ally); bribe with a small key (TRADE) | |
+| ★ `captain_key` | a grudge captain carries the key (see `07-grudge.md`) | kill him | steal it (thieving charm, monkey ally); bribe with a small key (TRADE) | |
 | `burning_grass` | key in a grass room with a pilot light that ignites it when the key lifts | run | burn it first; fire immunity | |
 | `poison_gas` | caustic vents when the key lifts; doors slam | hold your breath (respiration) | open the doors first and wedge them (drop an item in the doorway) | |
 | `web_climb` | spider at the altar; webs everywhere; lifting the key makes a BRIDGE appear over a chasm | fight on the webs | burn the webs (and the spider) first | |
@@ -181,7 +181,7 @@ different system (fire, chasm, an ally, a wand, a skip like tunneling).
 | ★ `library` | 3 items on altars (mixed categories, from the bags, one rarity higher than the floor); take one, the others vanish (exists: `altar_mates`) | which one |
 | ★ `apothecary` | 4 unknown potions or scrolls (may include bad ones); take 2 | gamble on unknowns, or skip |
 | ★ `pedestal` | 1-2 guaranteed good items (a +2 weapon or armour with a known good runic, or a wand) | take |
-| ★ `captives` | 2 chained allies (a Lucid clone and a monster) (`06-monsters-ai.md` §7) | free one, both (2 small keys) or neither; a freed captive can be a former nemesis |
+| ★ `captives` | 2 chained allies (a Lucid clone and a monster) (`06-monsters-ai.md` §7) | free one, both (2 small keys) or neither; a freed captive can be a former grudge |
 | ★ `lore_altar` | the owner's ask: an altar offering **either** a lore fragment **or** a power item (shown side by side) | story or power (`08-story-hub-meta.md` §6) |
 | `single_library` | 3 items of one category (all wands, all charms) | which one |
 | `rare_consumables` | a scroll of enchanting and a potion of life on two pedestals; take both | take |
