@@ -21,6 +21,10 @@ const RUNS := [[0.0, &"run"], [45.0, &"run_fl"], [-45.0, &"run_fr"], [135.0, &"r
 	[-135.0, &"run_br"], [180.0, &"walk_back"]]
 const BLEND := 0.2
 const RUN_SPEED := 4.6       ## ground speed the run clips look right at
+## A plain jump goes up at 4.6 and is over in under a second. Flailing and a heavy landing are
+## for being thrown or dropping further than that.
+const FALLING := -6.5
+const LONG_AIR := 1.15
 const WALK_SPEED := 2.0
 
 var avatar: RiderAvatar
@@ -48,6 +52,7 @@ static func make() -> PlayerBody:
 
 
 static var _calmed: AnimationLibrary
+var _dropped := 0.0    ## fastest downward speed since leaving the floor
 
 
 ## The idle clip as captured keeps peering about (the head swings 56 degrees). Standing still
@@ -221,12 +226,14 @@ func drive(delta: float, s: Dictionary) -> void:
 			if v.y > 0.5:
 				if clip != &"jump":
 					_restart(&"jump", 1.5, 0.45)
-			elif _air > 0.35:
+			elif v.y < FALLING or _air > LONG_AIR:
 				_play(&"fall", 1.0, 0.25)
+		_dropped = minf(_dropped, v.y)
 	else:
-		if _air > 0.45 and _busy <= 0.0:
+		if _air > 0.2 and (_dropped < FALLING or _air > LONG_AIR) and _busy <= 0.0:
 			act(&"land", 0.28 if spd > 1.0 else 0.5, 2.0, 1.25)
 		_air = 0.0
+		_dropped = 0.0
 		if s.combat:
 			# square up to the camera and strafe with the feet
 			face = aim
