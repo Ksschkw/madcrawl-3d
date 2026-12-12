@@ -47,6 +47,35 @@ static func make() -> PlayerBody:
 	return b
 
 
+static var _calmed: AnimationLibrary
+
+
+## The idle clip as captured keeps peering about (the head swings 56 degrees). Standing still
+## should read as standing still: every track of it is drawn most of the way back to its first
+## pose, which leaves the breathing and the small shifts of weight.
+static func _calm(lib: AnimationLibrary) -> AnimationLibrary:
+	if _calmed:
+		return _calmed
+	_calmed = lib.duplicate()
+	var idle: Animation = lib.get_animation(&"idle").duplicate(true)
+	for t in idle.get_track_count():
+		var keys := idle.track_get_key_count(t)
+		if keys < 2:
+			continue
+		var first: Variant = idle.track_get_key_value(t, 0)
+		var head := str(idle.track_get_path(t)).ends_with("Head") or str(idle.track_get_path(t)).ends_with("Neck")
+		var keep := 0.1 if head else 0.25
+		for k in range(1, keys):
+			var v: Variant = idle.track_get_key_value(t, k)
+			if v is Quaternion:
+				idle.track_set_key_value(t, k, (first as Quaternion).slerp(v, keep))
+			elif v is Vector3:
+				idle.track_set_key_value(t, k, (first as Vector3).lerp(v, keep))
+	_calmed.remove_animation(&"idle")
+	_calmed.add_animation(&"idle", idle)
+	return _calmed
+
+
 ## Puts on the look of a piece of armour. Sockets are remade: hang held things again after.
 func dress(armour_id: StringName) -> void:
 	armour = armour_id
@@ -70,7 +99,7 @@ func dress(armour_id: StringName) -> void:
 	_skel = avatar.find_children("*", "Skeleton3D", true, false)[0]
 	anims = avatar.find_children("*", "AnimationPlayer", true, false)[0]
 	anims.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
-	var lib: AnimationLibrary = load(ANIMS)
+	var lib := _calm(load(ANIMS))
 	anims.add_animation_library(&"m", lib)
 	# the same clips under a second name, so a clip can cross-fade into itself
 	var again := AnimationLibrary.new()
