@@ -23,17 +23,32 @@ static func make(door: Node3D, at: Vector3, yaw: float, half: float, the_vault :
 	cs.shape = bx
 	cs.position.y = 1.6
 	v.add_child(cs)
-	var l := Label3D.new()
-	l.text = "LOCKED"
-	l.font_size = 64
-	l.pixel_size = 0.005
-	Look.lettering(l)
-	l.outline_size = 14
-	l.modulate = Color(1.0, 0.55, 0.3)
-	l.outline_modulate = Color(0.05, 0.02, 0.02)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.position = Vector3(0, 3.5, 0)
-	v.add_child(l)
+	# a padlock and the word on each face, standing proud of the door: above it is solid rock
+	for side: float in [-1.0, 1.0]:
+		var lock := Node3D.new()
+		var brass := Color("d9a63c")
+		Look.part(lock, Look.box(Vector3(0.34, 0.3, 0.12)), brass, Vector3(0, 0, 0), Vector3.ZERO, 0.35)
+		Look.part(lock, Look.cyl(0.035, 0.035, 0.2, 6), Color("8a8d94"), Vector3(-0.1, 0.23, 0))
+		Look.part(lock, Look.cyl(0.035, 0.035, 0.2, 6), Color("8a8d94"), Vector3(0.1, 0.23, 0))
+		Look.part(lock, Look.box(Vector3(0.27, 0.07, 0.07)), Color("8a8d94"), Vector3(0, 0.34, 0))
+		Look.part(lock, Look.box(Vector3(0.06, 0.13, 0.02)), Color("2a1c10"), Vector3(0, -0.02, side * 0.07))
+		Look.bake(lock, "padlock_%d" % int(side), 0.01)
+		lock.position = Vector3(0, 1.45, side * 0.42)
+		v.add_child(lock)
+		var l := Label3D.new()
+		l.text = "LOCKED"
+		l.font = GameTheme.TITLE
+		l.font_size = 72
+		l.pixel_size = 0.005
+		Look.lettering(l)
+		l.outline_size = 18
+		l.modulate = Color(1.0, 0.62, 0.3)
+		l.outline_modulate = Color(0.05, 0.02, 0.02)
+		# fixed to its own face, so it never swings into the stonework
+		l.rotation.y = 0.0 if side > 0.0 else PI
+		l.double_sided = false
+		l.position = Vector3(0, 2.1, side * 0.45)
+		v.add_child(l)
 	return v
 
 
