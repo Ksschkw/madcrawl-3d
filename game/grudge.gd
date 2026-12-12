@@ -210,6 +210,15 @@ static func apply_to_monster(m: Monster, entry: Dictionary) -> void:
 			m.hp = m.max_hp
 		if tdef.has("sight"):
 			m.sight *= float(tdef.sight)
+		if tdef.has("enrage"):
+			m._def = m._def.duplicate()
+			m._def["enrage_below"] = float(tdef.enrage)
+		if tdef.has("regen"):
+			m.set_meta(&"regen_rate", float(tdef.regen))
+		if tdef.has("evade"):
+			m.set_meta(&"evade", float(tdef.evade))
+		if tdef.has("gold_drop"):
+			m.set_meta(&"purse", int(tdef.gold_drop))
 		if tr == &"fireproof":
 			m.statuses.add(&"fire_immune", 999999.0)
 	if entry.get("stolen", "") != "":

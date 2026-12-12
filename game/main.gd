@@ -257,6 +257,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_shineshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--deathshot"):
 		_deathshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--campshot"):
+		_campshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--monstersheet"):
 		_monster_sheet.call_deferred()
 	elif OS.get_cmdline_user_args().has("--roomshot"):
@@ -895,6 +897,38 @@ func _deathshot() -> void:
 	await wait.call(1.2)
 	_save_shot("user://shots/death_3_summary.png")
 	print("DEATHSHOT done flow=%s" % DeathFlow.active)
+	get_tree().quit()
+
+
+## The camp with three grudges on its pedestals, each of its places photographed.
+## Run: godot --path . -- --campshot
+func _campshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(s: float) -> void:
+		await get_tree().create_timer(s, true, false, true).timeout
+	Profile.data["grudges"] = [
+		{"id": "a", "name": "Kriv the Ironclad", "species": "goblin_berserker", "rank": 2, "kills": 3, "depth": 4, "alive": true, "traits": ["ironhide", "berserk", "fast"], "counters": [], "stolen": "sword"},
+		{"id": "b", "name": "Thok the Cruel", "species": "ogre", "rank": 1, "kills": 2, "depth": 3, "alive": true, "traits": ["vicious", "regen"], "counters": [], "stolen": ""},
+		{"id": "c", "name": "Fang the Swift", "species": "jackal", "rank": 0, "kills": 1, "depth": 2, "alive": true, "traits": ["fast"], "counters": [], "stolen": ""},
+	]
+	Profile.data["sunshards"] = 9
+	await wait.call(0.5)
+	var camp: Node = (load("res://hub/hub.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(camp)
+	visible = false
+	if hud:
+		hud.visible = false
+	if mood:
+		mood.visible = false
+	player.cam.current = false
+	process_mode = Node.PROCESS_MODE_DISABLED
+	for spec: Array in [[&"", "camp_home"], [&"grudges", "camp_grudges"], [&"trader", "camp_trader"], [&"journal", "camp_journal"]]:
+		if spec[0] != &"":
+			camp._go(spec[0])
+		await get_tree().create_timer(1.2, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/%s.png" % spec[1])
+	print("CAMPSHOT done")
 	get_tree().quit()
 
 
@@ -2966,8 +3000,9 @@ func _on_creature_died(c: Creature) -> void:
 	if nid != "":
 		Grudge.mark_dead(nid)
 		if player_alive():
-			player.gold += 50
-			player.said.emit("GRUDGE SLAIN (+50g)")
+			var bounty := 50 + int(c.get_meta(&"purse", 0))
+			player.gold += bounty
+			player.said.emit("GRUDGE SETTLED (+%dg)" % bounty)
 			if not Grudge.last_promotion.is_empty():
 				var lp := Grudge.last_promotion
 				var msg := "PROMOTED: %s rose to %s!" % [String(lp.get("name", "")), String(lp.get("rank_name", "Captain"))]

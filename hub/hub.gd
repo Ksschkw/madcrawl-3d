@@ -1,188 +1,649 @@
 class_name HubRoom
 extends Node3D
-## The Lucid Hub / Vat Room (docs/plan/08-story-hub-meta.md §4).
-## Walkable 3D shelter with Mother Brass (Sunshards shop), The Archivist (Lore Archive),
-## Chaplain Wick, Grudge Bounty Board, and the Stairwell into Depth 1.
+## Camp: where every clone wakes between delves. One firelit chamber with four places in it,
+## each labelled where it stands: the grudges (your promoted killers, on pedestals), the
+## trader, the journal and the way down. Choosing a place glides the camera to it and lays
+## its page beside it.
 
-var panel: Control
-var _selected_npc: StringName = &"mother"
-var _dialog_lbl: Label
-var _stats_lbl: Label
-var _list_box: VBoxContainer
-var _mode := &"unlocks"
+const ORDER := [2, 1, 3, 0, 4]     ## the worst grudge takes the middle pedestal
+const PEDESTALS := [Vector3(-4.6, 0, -2.6), Vector3(-2.4, 0, -3.9), Vector3(0, 0, -4.4), Vector3(2.4, 0, -3.9), Vector3(4.6, 0, -2.6)]
+const TRADER_AT := Vector3(-5.0, 0, 1.0)
+const JOURNAL_AT := Vector3(5.0, 0, 1.0)
+const STAIRS_AT := Vector3(0, 0, 2.3)
+const FIRE_AT := Vector3(0, 0, -0.9)
+const HOME_EYE := Vector3(0, 4.7, 9.2)
+const HOME_LOOK := Vector3(0, 0.9, -1.2)
+const INK := Color("3a2614")
+
+var _station := &""
+var _picked := 0                   ## which grudge is being looked at
+var _grudges: Array = []
+var _slots: Array[Vector3] = []    ## where each grudge stands
+var _cam: Camera3D
+var _cam_tw: Tween
+var _fire: OmniLight3D
+var _layer: CanvasLayer
+var _ui: Control
+var _sheet: Control
+var _shards: Label
+var _labels := {}                  ## station -> Label3D
+var _plates: Array[Label3D] = []   ## names on the plinths, hidden up close (the page has them)
+var _t := 0.0
 
 
 func _ready() -> void:
-	_build_3d_room()
+	_grudges = Grudge.active_list().duplicate()
+	_grudges.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.get("rank", 0)) != int(b.get("rank", 0)):
+			return int(a.get("rank", 0)) > int(b.get("rank", 0))
+		return int(a.get("kills", 1)) > int(b.get("kills", 1)))
+	_build_room()
 	_build_ui()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	LoreData.unlock_fragment(&"fr_luc_01")
-	_refresh()
+	_refresh_shards()
 
 
-func _build_3d_room() -> void:
-	var cam := Camera3D.new()
-	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 3.2, 6.5), Vector3(0, 1.4, -2.0))
+# --- the room --------------------------------------------------------------------------------
+
+func _build_room() -> void:
+	_cam = Camera3D.new()
+	_cam.fov = 55.0
+	add_child(_cam)
+	_cam.look_at_from_position(HOME_EYE, HOME_LOOK)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("0c0a0e")
+	e.background_color = Color("0b080d")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("524238")
-	e.ambient_light_energy = 1.2
+	e.ambient_light_color = Color("6a5a68")
+	e.ambient_light_energy = 0.9
+	e.fog_enabled = true
+	e.fog_light_color = Color("140c14")
+	e.fog_density = 0.022
 	env.environment = e
 	add_child(env)
-	var light := OmniLight3D.new()
-	light.position = Vector3(0, 4.0, 0)
-	light.light_color = Color("ffb864")
-	light.light_energy = 2.6
-	light.omni_range = 16.0
-	add_child(light)
-	Look.part(self, Look.box(Vector3(14, 0.4, 14)), Color("36302e"), Vector3(0, -0.2, 0))
-	# Vat cylinders + 3 Lucid figures
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	# flagstones in rings round the fire
+	Look.part(self, Look.cyl(12.0, 12.0, 0.2, 40), Color("1c181c"), Vector3(0, -0.14, 0))
+	for ring in range(1, 8):
+		var r := ring * 1.35
+		var n := int(TAU * r / 1.5)
+		for i in n:
+			var a := TAU * (i + rng.randf() * 0.12) / n + ring * 0.4
+			var stone := Color("4a423e").lerp(Color("3a3440"), rng.randf())
+			Look.part(self, Look.box(Vector3(1.34, 0.08, 1.16)), stone, FIRE_AT + Vector3(sin(a) * r, -0.02, cos(a) * r), Vector3(0, a, 0))
+	# a curved wall of blocks behind
+	for course in 7:
+		for i in 26:
+			var a := PI + (i - 12.5 + (course % 2) * 0.5) * 0.115
+			var stone := Color("453c3a").lerp(Color("2f2a34"), rng.randf())
+			Look.part(self, Look.box(Vector3(1.0, 0.72, 0.6 + rng.randf() * 0.2)), stone, Vector3(sin(a) * 8.6, 0.36 + course * 0.74, cos(a) * 8.6 + 0.6), Vector3(0, a, 0))
+	# the vats the clones come out of, glowing against the wall
+	for x: float in [-6.7, -5.4, 5.4, 6.7]:
+		var at := Vector3(x, 0, -3.6 - (6.7 - absf(x)) * 0.9)
+		Look.part(self, Look.cyl(0.55, 0.62, 0.35, 12), Props.BRASS, at + Vector3(0, 0.18, 0))
+		Look.part(self, Look.cyl(0.46, 0.46, 1.9, 12), Color("2f8a86"), at + Vector3(0, 1.3, 0), Vector3.ZERO, 0.45)
+		Look.part(self, Look.ball(0.46), Color("2f8a86"), at + Vector3(0, 2.25, 0), Vector3.ZERO, 0.45)
+		Look.part(self, Look.cyl(0.52, 0.52, 0.14, 12), Props.BRASS, at + Vector3(0, 2.3, 0))
+	_campfire()
+	_build_pedestals()
+	_build_trader()
+	_build_journal()
+	_build_stairs()
+	_labels[&"grudges"] = _sign("GRUDGES", PEDESTALS[2] + Vector3(0, 4.0, 0), Color("ff8a6a"))
+	_labels[&"trader"] = _sign("TRADER", TRADER_AT + Vector3(0, 2.9, 0), Color("ffd36a"))
+	_labels[&"journal"] = _sign("JOURNAL", JOURNAL_AT + Vector3(0, 2.6, 0), Color("9ad0ff"))
+	_labels[&"down"] = _sign("THE WAY DOWN", STAIRS_AT + Vector3(0, 1.1, 0.4), Color("7af0d0"))
+
+
+func _sign(text: String, at: Vector3, col: Color, size := 80) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = GameTheme.TITLE
+	l.font_size = size
+	l.outline_size = 20
+	l.pixel_size = 0.0055
+	l.modulate = col
+	l.outline_modulate = Color("140808")
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 2
+	l.outline_render_priority = 1
+	l.position = at
+	add_child(l)
+	return l
+
+
+func _campfire() -> void:
+	for i in 9:
+		var a := TAU * i / 9.0
+		Look.part(self, Look.ball(0.17, 0.24), Color("514a48"), FIRE_AT + Vector3(cos(a) * 0.62, 0.1, sin(a) * 0.62))
 	for i in 3:
-		var x := -3.5 + i * 3.5
-		Look.part(self, Look.cyl(0.6, 0.65, 2.6, 12), Color("284852"), Vector3(x, 1.3, -4.5), Vector3.ZERO, 0.5)
-		var col := Color("d4a040") if i == 0 else (Color("6898c8") if i == 1 else Color("c85038"))
-		Look.part(self, Look.cyl(0.28, 0.34, 1.35, 8), col, Vector3(x * 0.75, 0.68, -1.5))
-		Look.part(self, Look.ball(0.24), Color("d6c6b0"), Vector3(x * 0.75, 1.55, -1.5))
+		Look.part(self, Look.cyl(0.07, 0.07, 0.9, 6), Props.WOOD_DARK, FIRE_AT + Vector3(0, 0.16, 0), Vector3(PI * 0.5, i * PI / 3.0, 0))
+	for i in 4:
+		var quad := MeshInstance3D.new()
+		var m := QuadMesh.new()
+		m.size = Vector2(0.55, 1.0) * (1.0 - i * 0.12)
+		quad.mesh = m
+		quad.material_override = Look.flame()
+		quad.position = FIRE_AT + Vector3((i % 2) * 0.16 - 0.08, 0.55 - i * 0.05, (i / 2) * 0.14 - 0.07)
+		quad.rotation.y = i * PI / 4.0
+		add_child(quad)
+	_fire = OmniLight3D.new()
+	_fire.position = FIRE_AT + Vector3(0, 1.5, 0)
+	_fire.light_color = Color("ffa24a")
+	_fire.light_energy = 2.4
+	_fire.omni_range = 13.0
+	add_child(_fire)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(0, 5.5, 3.0)
+	fill.light_color = Color("b8a8ff")
+	fill.light_energy = 0.7
+	fill.omni_range = 18.0
+	add_child(fill)
 
 
-func _build_ui() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	panel = PanelContainer.new()
-	panel.theme = GameTheme.make()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 40
-	panel.offset_right = -40
-	panel.offset_top = 30
-	panel.offset_bottom = -30
-	layer.add_child(panel)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override(&"separation", 12)
-	panel.add_child(col)
-
-	var head := HBoxContainer.new()
-	col.add_child(head)
-	head.add_child(GameTheme.label("THE VAT ROOM — LUCID SANCTUARY", &"Title30", true))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(sp)
-	_stats_lbl = GameTheme.label("", &"Body20")
-	head.add_child(_stats_lbl)
-
-	var npc_row := HBoxContainer.new()
-	npc_row.add_theme_constant_override(&"separation", 10)
-	col.add_child(npc_row)
-	for entry in [[&"mother", "Mother Brass (Unlocks)"], [&"archivist", "The Archivist (Lore)"], [&"wick", "Chaplain Wick (Bounties & Faith)"]]:
-		var b := Button.new()
-		b.text = entry[1]
-		b.pressed.connect(func() -> void:
-			_selected_npc = entry[0]
-			_mode = &"unlocks" if entry[0] == &"mother" else (&"lore" if entry[0] == &"archivist" else &"bounties")
-			_refresh())
-		npc_row.add_child(b)
-
-	_dialog_lbl = GameTheme.label("", &"Body18")
-	_dialog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_dialog_lbl)
-
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(scroll)
-	_list_box = VBoxContainer.new()
-	_list_box.add_theme_constant_override(&"separation", 8)
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_list_box)
-
-	var bot := HBoxContainer.new()
-	col.add_child(bot)
-	var go := Button.new()
-	go.text = "[ENTER] Descend to Floor 1"
-	go.pressed.connect(_descend)
-	bot.add_child(go)
-	var cr_sp := Control.new()
-	cr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot.add_child(cr_sp)
-	bot.add_child(GameTheme.label("Icons by game-icons.net contributors (CC BY 3.0)", &"Body14"))
+func _build_pedestals() -> void:
+	const METAL := [Color("b0703c"), Color("c2c6d0"), Color("f0c040")]
+	_slots.clear()
+	for i in mini(_grudges.size(), 5):
+		_slots.append(PEDESTALS[ORDER[i]])
+	for p: int in 5:
+		var at: Vector3 = PEDESTALS[p]
+		var who := ORDER.find(p)
+		var taken := who < _grudges.size()
+		var rank := int(_grudges[who].get("rank", 0)) if taken else 0
+		var high := 0.7 + rank * 0.22 if taken else 0.5
+		var stone := Color("6a6066") if taken else Color("3c3740")
+		Look.part(self, Look.cyl(0.95, 1.05, 0.18, 16), stone.darkened(0.25), at + Vector3(0, 0.09, 0))
+		Look.part(self, Look.cyl(0.72, 0.8, high, 16), stone, at + Vector3(0, 0.18 + high * 0.5, 0))
+		Look.part(self, Look.cyl(0.88, 0.82, 0.16, 16), stone.lightened(0.15), at + Vector3(0, 0.26 + high, 0))
+		if not taken:
+			_sign("?", at + Vector3(0, high + 1.1, 0), Color("6a6478"), 130).no_depth_test = false
+			continue
+		var metal: Color = METAL[clampi(rank, 0, 2)]
+		Look.part(self, Look.cyl(0.8, 0.8, 0.1, 16), metal, at + Vector3(0, 0.3 + high * 0.72, 0))
+		var toward := (HOME_EYE - at).normalized()
+		var yaw := atan2(toward.x, toward.z)
+		for s in rank + 1:
+			var side := Vector3(cos(yaw), 0, -sin(yaw)) * (s - rank * 0.5) * 0.3
+			var star := Look.part(self, Look.box(Vector3(0.16, 0.16, 0.05)), metal, at + Vector3(0, 0.18 + high * 0.45, 0) + Vector3(toward.x, 0, toward.z).normalized() * 0.82 + side, Vector3(0, yaw, 0), 0.7)
+			star.rotate_object_local(Vector3.BACK, PI * 0.25)
+		var fig := Monster.figure(StringName(_grudges[who].get("species", "goblin")))
+		add_child(fig)
+		fig.position = at + Vector3(0, 0.34 + high, 0)
+		fig.scale = Vector3.ONE * clampf(1.45 / maxf(fig.head_height, 0.4), 0.7, 2.0)
+		fig.rotation.y = yaw + PI
+		for l: Label3D in fig.find_children("*", "Label3D", true, false):
+			l.visible = false
+		var lamp := OmniLight3D.new()
+		lamp.position = at + Vector3(0, high + 2.3, 1.0)
+		lamp.light_color = metal.lightened(0.3)
+		lamp.light_energy = 0.9
+		lamp.omni_range = 3.4
+		add_child(lamp)
+		var plate := _sign(String(_grudges[who].get("name", "?")), at + Vector3(0, 0.2, 1.1), Color("fff1d6"), 42)
+		_plates.append(plate)
 
 
-func _refresh() -> void:
-	var shards := int(Profile.data.get("sunshards", 0))
-	var clones := (Profile.data.get("clones", []) as Array).size()
-	var lore_count := (Profile.data.get("lore", {}) as Dictionary).size()
-	_stats_lbl.text = "Sunshards: %d  |  Clones: %d  |  Lore: %d/%d  |  Grudges: %d" % [
-		shards, clones, lore_count, LoreData.FRAGMENTS.size(), Grudge.active_list().size()]
-	_dialog_lbl.text = "\"%s\"" % HubLines.line_for(_selected_npc, clones, Run.depth)
-	for c in _list_box.get_children():
-		_list_box.remove_child(c)
-		c.queue_free()
-	if _mode == &"unlocks":
-		var unlocks: Dictionary = Profile.data.get("unlocks", {})
-		var active_kit := String(Profile.data.get("active_kit", ""))
-		for uid: StringName in LoreData.META_UNLOCKS:
-			var u: Dictionary = LoreData.META_UNLOCKS[uid]
-			var key := String(uid)
-			var owned := bool(unlocks.get(key, false))
-			var cost := int(u.get("cost", 0))
-			var is_kit := key.begins_with("kit_")
-			var b := Button.new()
-			if not owned:
-				b.text = "%s (%d Sunshards) — %s" % [u.name, cost, u.note]
-				b.disabled = cost > shards or uid == &"decay_ladder"
-			elif is_kit:
-				var sel := active_kit == key
-				b.text = "%s [%s] — %s" % [u.name, "ACTIVE KIT" if sel else "OWNED — Click to equip", u.note]
-				b.disabled = false
+func _build_trader() -> void:
+	var stall := Node3D.new()
+	stall.position = TRADER_AT
+	stall.rotation.y = 0.75
+	add_child(stall)
+	for x: float in [-1.1, 1.1]:
+		Look.part(stall, Look.cyl(0.07, 0.08, 2.3, 8), Props.WOOD_DARK, Vector3(x, 1.15, -0.5))
+	for i in 6:
+		Look.part(stall, Look.box(Vector3(0.42, 0.07, 1.2)), Color("9c2418") if i % 2 == 0 else Color("e8d9b0"), Vector3(-1.05 + i * 0.42, 2.34, -0.2), Vector3(0.22, 0, 0))
+	Look.part(stall, Look.box(Vector3(2.4, 0.12, 0.9)), Props.WOOD, Vector3(0, 0.92, 0.1))
+	Look.part(stall, Look.box(Vector3(2.2, 0.86, 0.1)), Props.WOOD_DARK, Vector3(0, 0.45, 0.5))
+	# her kettle, a row of bottles and the shards she takes
+	Look.part(stall, Look.ball(0.3, 0.46), Props.BRASS, Vector3(-0.7, 1.22, 0.05))
+	Look.part(stall, Look.cyl(0.05, 0.09, 0.4, 8), Props.BRASS, Vector3(-0.38, 1.3, 0.05), Vector3(0, 0, -0.9))
+	for i in 4:
+		var col: Color = [Color("e0435a"), Color("4a9ae0"), Color("7ac843"), Color("e0b030")][i]
+		Look.part(stall, Look.ball(0.11), col, Vector3(0.05 + i * 0.26, 1.09, 0.2), Vector3.ZERO, 0.6)
+		Look.part(stall, Look.cyl(0.035, 0.045, 0.14, 8), Color("cfc6b4"), Vector3(0.05 + i * 0.26, 1.22, 0.2))
+	for i in 3:
+		Look.part(stall, Look.cone(0.09, 0.34), Color("ffd24a"), Vector3(0.75 + i * 0.13, 1.14, -0.15 + i * 0.07), Vector3(0, 0, (i - 1) * 0.35), 1.4)
+	var barrel := Props.barrel()
+	barrel.position = Vector3(1.55, 0, 0.3)
+	stall.add_child(barrel)
+	var crate := Props.crate()
+	crate.position = Vector3(-1.7, 0, 0.1)
+	stall.add_child(crate)
+	var mother := PlayerBody.make()
+	if mother:
+		stall.add_child(mother)
+		mother.dress(&"leather")
+		mother.position = Vector3(0, 0, -0.55)
+		mother.rotation.y = PI
+
+
+func _build_journal() -> void:
+	var desk := Node3D.new()
+	desk.position = JOURNAL_AT
+	desk.rotation.y = -0.75
+	add_child(desk)
+	Look.part(desk, Look.cyl(0.12, 0.34, 1.05, 8), Props.WOOD_DARK, Vector3(0, 0.52, 0))
+	var top := Node3D.new()
+	top.position = Vector3(0, 1.12, 0)
+	top.rotation.x = 0.42
+	desk.add_child(top)
+	Look.part(top, Look.box(Vector3(1.15, 0.09, 0.8)), Props.WOOD, Vector3.ZERO)
+	for side: float in [-1.0, 1.0]:
+		Look.part(top, Look.box(Vector3(0.48, 0.07, 0.62)), Color("f2e6c4"), Vector3(side * 0.25, 0.08, 0), Vector3(0, 0, side * 0.09), 0.25)
+		for i in 5:
+			Look.part(top, Look.box(Vector3(0.34, 0.01, 0.025)), Color("5a3d1c"), Vector3(side * 0.25, 0.125 + side * 0.0, -0.2 + i * 0.1), Vector3(0, 0, side * 0.09))
+	for i in 9:
+		var col: Color = [Color("3c201c"), Color("221c28"), Color("2c2a1e"), Color("4a3420")][i % 4]
+		Look.part(desk, Look.box(Vector3(0.55, 0.13, 0.4)), col, Vector3(1.05 + (i / 5) * 0.62, 0.07 + (i % 5) * 0.135, -0.35), Vector3(0, (i % 3) * 0.14 - 0.14, 0))
+	var lamp := Props.torch(false)
+	lamp.position = Vector3(-0.85, 0.9, 0)
+	lamp.scale = Vector3.ONE * 0.7
+	desk.add_child(lamp)
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(-0.6, 2.0, 0.4)
+	glow.light_color = Color("ffd9a0")
+	glow.light_energy = 1.1
+	glow.omni_range = 3.5
+	desk.add_child(glow)
+
+
+func _build_stairs() -> void:
+	Look.part(self, Look.box(Vector3(2.4, 0.06, 1.7)), Color("050407"), STAIRS_AT + Vector3(0, 0.05, 0))
+	for i in 5:
+		Look.part(self, Look.box(Vector3(2.0 - i * 0.14, 0.05, 0.26)), Color("2a6a5c").darkened(i * 0.17), STAIRS_AT + Vector3(0, 0.09, 0.6 - i * 0.3), Vector3.ZERO, 0.5 - i * 0.1)
+	for x: float in [-1.3, 1.3]:
+		Look.part(self, Look.box(Vector3(0.26, 0.34, 1.9)), Color("5c545a"), STAIRS_AT + Vector3(x, 0.14, 0))
+		Look.part(self, Look.ball(0.14), Color("5ff0d0"), STAIRS_AT + Vector3(x, 0.44, 0.85), Vector3.ZERO, 2.0)
+	var glow := OmniLight3D.new()
+	glow.position = STAIRS_AT + Vector3(0, 0.6, 0)
+	glow.light_color = Color("58e8c8")
+	glow.light_energy = 1.2
+	glow.omni_range = 3.0
+	add_child(glow)
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	if _fire:
+		_fire.light_energy = 2.4 + sin(_t * 9.0) * 0.18 + sin(_t * 23.0) * 0.1
+	var near := _station_under_mouse()
+	for id: StringName in _labels:
+		var want := Vector3.ONE * (1.22 if id == near else 1.0)
+		var l: Label3D = _labels[id]
+		l.scale = l.scale.lerp(want, minf(1.0, delta * 12.0))
+		l.visible = _station == &""
+	for plate in _plates:
+		plate.visible = _station != &"grudges"
+
+
+# --- moving about ----------------------------------------------------------------------------
+
+func _station_under_mouse() -> StringName:
+	if _station != &"" or _cam == null:
+		return &""
+	var mouse := get_viewport().get_mouse_position()
+	var best := &""
+	var closest := 150.0
+	for pair: Array in [[&"grudges", PEDESTALS[2] + Vector3.UP * 1.8], [&"trader", TRADER_AT + Vector3.UP * 1.3], [&"journal", JOURNAL_AT + Vector3.UP * 1.2], [&"down", STAIRS_AT + Vector3.UP * 0.4]]:
+		var d := _cam.unproject_position(pair[1]).distance_to(mouse)
+		if d < closest:
+			closest = d
+			best = pair[0]
+	return best
+
+
+func _go(station: StringName) -> void:
+	if station == &"down":
+		_descend()
+		return
+	Sfx.play(&"ui_pick")
+	_station = station
+	_picked = clampi(_picked, 0, maxi(0, _slots.size() - 1))
+	_aim()
+	_lay_page()
+
+
+func _aim() -> void:
+	var eye := HOME_EYE
+	var look := HOME_LOOK
+	match _station:
+		&"grudges":
+			if _slots.is_empty():
+				eye = Vector3(0, 3.2, 2.6)
+				look = Vector3(0, 1.4, -4.0)
 			else:
-				b.text = "%s [OWNED] — %s" % [u.name, u.note]
-				b.disabled = true
-			b.pressed.connect(func() -> void:
-				var cur_unlocks: Dictionary = Profile.data.get("unlocks", {})
-				if bool(cur_unlocks.get(key, false)) and is_kit:
-					Profile.data["active_kit"] = "" if String(Profile.data.get("active_kit", "")) == key else key
-					Profile.save()
-					_refresh()
-					return
-				if int(Profile.data.get("sunshards", 0)) >= cost:
-					Profile.data["sunshards"] = int(Profile.data["sunshards"]) - cost
-					cur_unlocks[key] = true
-					Profile.data["unlocks"] = cur_unlocks
-					if is_kit:
-						Profile.data["active_kit"] = key
-					Profile.save()
-					_refresh())
-			_list_box.add_child(b)
-	elif _mode == &"lore":
-		var unlocked_lore: Dictionary = Profile.data.get("lore", {})
-		for fid: StringName in LoreData.FRAGMENTS:
-			var f: Dictionary = LoreData.FRAGMENTS[fid]
-			var known := bool(unlocked_lore.get(String(fid), false))
-			var lbl := GameTheme.label(
-				("[%s] %s: %s" % [f.cat, f.title, f.text]) if known else ("[%s] ??? (undiscovered)" % f.cat), &"Body16")
-			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			lbl.modulate = GameTheme.PAPER if known else Color(0.45, 0.45, 0.45)
-			_list_box.add_child(lbl)
-	else:
-		var nem_list := Grudge.active_list()
-		if nem_list.is_empty():
-			_list_box.add_child(GameTheme.label("No active Grudges stalking the shafts yet.", &"Body18"))
-		for e: Dictionary in nem_list:
-			var r_name: String = TraitsData.RANKS[mini(int(e.get("rank", 0)), 2)]
-			var txt := "[%s] %s (%s) — Kills: %d  |  Traits: %s  |  Counters: %s" % [
-				r_name, e.get("name", "?"), e.get("species", "?"), int(e.get("kills", 1)),
-				", ".join(e.get("traits", [])), ", ".join(e.get("counters", []))]
-			_list_box.add_child(GameTheme.label(txt, &"Body18"))
+				var at := _slots[_picked]
+				eye = at + Vector3(at.x * -0.12, 2.5, 4.2)
+				look = at + Vector3(0, 1.55, 0)
+		&"trader":
+			eye = TRADER_AT + Vector3(2.9, 2.5, 3.2)
+			look = TRADER_AT + Vector3(0, 1.3, 0)
+		&"journal":
+			eye = JOURNAL_AT + Vector3(-2.6, 2.6, 3.0)
+			look = JOURNAL_AT + Vector3(0, 1.1, 0)
+	var goal := Transform3D(Basis.IDENTITY, eye).looking_at(look, Vector3.UP)
+	if _station != &"":
+		# the page covers the right of the screen: slide sideways so the thing sits on the left
+		goal.origin += goal.basis.x * eye.distance_to(look) * 0.26
+	var from := _cam.global_transform
+	if _cam_tw:
+		_cam_tw.kill()
+	_cam_tw = create_tween()
+	_cam_tw.tween_method(func(k: float) -> void: _cam.global_transform = from.interpolate_with(goal, k), 0.0, 1.0, 0.7) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+
+
+func _home() -> void:
+	Sfx.play(&"ui_pick", -6.0, 0.8)
+	_station = &""
+	_close_page()
+	_aim()
+
+
+func _cycle(by: int) -> void:
+	if _station != &"grudges" or _slots.size() < 2:
+		return
+	# left and right as they stand on screen, not in order of rank
+	var order: Array = range(_slots.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return _slots[a].x < _slots[b].x)
+	_picked = order[posmod(order.find(_picked) + by, order.size())]
+	Sfx.play(&"ui_pick")
+	_aim()
+	_lay_page()
 
 
 func _descend() -> void:
+	if Transition.busy():
+		return
+	Sfx.play(&"ui_praise")
 	Run.new_run()
-	get_tree().change_scene_to_file("res://game/main.tscn")
+	Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://game/main.tscn"), "FLOOR 1")
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
-		_descend()
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var over := _station_under_mouse()
+		if over != &"":
+			_go(over)
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	match event.keycode:
+		KEY_1:
+			_go(&"grudges")
+		KEY_2:
+			_go(&"trader")
+		KEY_3:
+			_go(&"journal")
+		KEY_ENTER, KEY_KP_ENTER:
+			_descend()
+		KEY_ESCAPE, KEY_BACKSPACE:
+			if _station != &"":
+				_home()
+		KEY_LEFT, KEY_A:
+			_cycle(-1)
+		KEY_RIGHT, KEY_D:
+			_cycle(1)
+
+
+# --- the pages -------------------------------------------------------------------------------
+
+func _build_ui() -> void:
+	_layer = CanvasLayer.new()
+	add_child(_layer)
+	_ui = Control.new()
+	_ui.theme = GameTheme.make()
+	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer.add_child(_ui)
+
+	var head := VBoxContainer.new()
+	head.position = Vector2(34, 18)
+	head.add_theme_constant_override(&"separation", 0)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(head)
+	var title := DeathFlow._ink("CAMP", GameTheme.TITLE, 64, GameTheme.RUNE)
+	title.add_theme_constant_override(&"outline_size", 10)
+	title.add_theme_color_override(&"font_outline_color", Color("140808"))
+	head.add_child(title)
+	var sub := DeathFlow._ink("Every clone wakes here. Settle up, then go back down.", GameTheme.LORE, 24, Color(GameTheme.RUNE, 0.85))
+	sub.add_theme_constant_override(&"outline_size", 6)
+	sub.add_theme_color_override(&"font_outline_color", Color("140808"))
+	head.add_child(sub)
+
+	_shards = DeathFlow._ink("", GameTheme.TITLE, 40, Color("ffd24a"))
+	_shards.add_theme_constant_override(&"outline_size", 8)
+	_shards.add_theme_color_override(&"font_outline_color", Color("140808"))
+	_shards.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_shards.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_shards.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shards.offset_left = -420
+	_shards.offset_right = -34
+	_shards.offset_top = 24
+	_ui.add_child(_shards)
+
+	var bar := Control.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(bar)
+	var x := 40.0
+	for spec: Array in [["GRUDGES", "1", Color("7e1a12"), 56.0, &"grudges"], ["TRADER", "2", Color("8a5c14"), 56.0, &"trader"], ["JOURNAL", "3", Color("2c4466"), 56.0, &"journal"], ["GO DOWN", "Enter", Color("1c6a56"), 74.0, &"down"]]:
+		var m := DeathFlow.Medal.new()
+		m.text = spec[0]
+		m.key = spec[1]
+		m.colour = spec[2]
+		m.size = Vector2.ONE * float(spec[3]) * 2.0
+		m.pivot_offset = m.size * 0.5
+		m.position = Vector2(x, -m.size.y - 30.0)
+		x += m.size.x + 20.0
+		var station: StringName = spec[4]
+		m.pressed.connect(func() -> void: _go(station))
+		bar.add_child(m)
+
+
+func _refresh_shards() -> void:
+	_shards.text = "%d SUNSHARDS" % int(Profile.data.get("sunshards", 0))
+
+
+func _close_page() -> void:
+	if _sheet:
+		var old := _sheet
+		_sheet = null
+		var tw := create_tween()
+		tw.tween_property(old, ^"position:x", _ui.size.x + 40.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_callback(old.queue_free)
+
+
+func _lay_page() -> void:
+	var fresh := _sheet == null
+	if _sheet:
+		_sheet.queue_free()
+	var view := _ui.size
+	_sheet = DeathFlow.Parchment.new()
+	_sheet.size = Vector2(570, minf(690.0, view.y - 120.0))
+	_sheet.position = Vector2(view.x - _sheet.size.x - 36.0, 92.0)
+	_ui.add_child(_sheet)
+	var col := VBoxContainer.new()
+	col.position = Vector2(46, 34)
+	col.size = _sheet.size - Vector2(92, 68)
+	col.add_theme_constant_override(&"separation", 8)
+	_sheet.add_child(col)
+	match _station:
+		&"grudges":
+			_page_grudges(col)
+		&"trader":
+			_page_trader(col)
+		&"journal":
+			_page_journal(col)
+	var spring := Control.new()
+	spring.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spring)
+	var back := _button("back to the fire  (Esc)")
+	back.pressed.connect(_home)
+	col.add_child(back)
+	if fresh:
+		var rest := _sheet.position.x
+		_sheet.position.x = view.x + 40.0
+		create_tween().tween_property(_sheet, ^"position:x", rest, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _head(col: VBoxContainer, title: String, says: String) -> void:
+	var t := DeathFlow._ink(title, DeathFlow._hand(3), 34, INK, true)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(t)
+	if says != "":
+		_line(col, says, 20, 0.7, true)
+	var rule := DeathFlow.Rule.new()
+	rule.custom_minimum_size = Vector2(0, 22)
+	col.add_child(rule)
+
+
+func _line(col: Container, text: String, size: int, strength := 1.0, centred := false) -> Label:
+	var l := DeathFlow._ink(text, GameTheme.LORE, size, Color(INK, strength), centred)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(l)
+	return l
+
+
+## A button that belongs on paper: ink rule round it, filled with ink under the mouse.
+func _button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override(&"font", GameTheme.LORE)
+	b.add_theme_font_size_override(&"font_size", 21)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(INK, 0.9) if state in [&"hover", &"pressed"] else Color(INK, 0.07)
+		box.border_color = Color(INK, 0.3 if state == &"disabled" else 0.75)
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(3)
+		box.content_margin_left = 14
+		box.content_margin_right = 14
+		box.content_margin_top = 5
+		box.content_margin_bottom = 6
+		b.add_theme_stylebox_override(state, box)
+	b.add_theme_color_override(&"font_color", INK)
+	b.add_theme_color_override(&"font_hover_color", Color("f3e6c4"))
+	b.add_theme_color_override(&"font_pressed_color", Color("f3e6c4"))
+	b.add_theme_color_override(&"font_disabled_color", Color(INK, 0.4))
+	return b
+
+
+func _scroller(col: VBoxContainer) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_stretch_ratio = 20.0
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override(&"separation", 14)
+	scroll.add_child(list)
+	return list
+
+
+func _page_grudges(col: VBoxContainer) -> void:
+	if _slots.is_empty():
+		_head(col, "NO GRUDGES YET", "")
+		_line(col, "When a monster kills you it takes a name, grows stronger and waits for you on a later floor. It stands here until you settle the score.", 24, 0.9, true)
+		return
+	var e: Dictionary = _grudges[_picked]
+	var rank := int(e.get("rank", 0))
+	_head(col, String(e.get("name", "?")).to_upper(), "%s  •  %s" % [Grudge.rank_title(rank), String(Defs.monster(StringName(e.get("species", "goblin"))).get("name", "monster"))])
+	var kills := int(e.get("kills", 1))
+	_line(col, "Has killed you %s. Last seen on floor %d." % ["once" if kills == 1 else ("twice" if kills == 2 else "%d times" % kills), int(e.get("depth", 1))], 23)
+	for t: String in e.get("traits", []):
+		var id := StringName(t)
+		var name := String((TraitsData.TRAITS.get(id, {}) as Dictionary).get("name", t.capitalize()))
+		_line(col, "%s. %s" % [name, TraitsData.SAYS.get(id, "")], 22)
+	var stolen := String(e.get("stolen", ""))
+	if stolen != "":
+		_line(col, "It carries your %s. Kill it to take it back." % Defs.item(StringName(stolen)).get("name", stolen), 22)
+	_line(col, "Settle it: kill it below for 50 gold or more.", 20, 0.65)
+	if _slots.size() > 1:
+		var turn := HBoxContainer.new()
+		turn.alignment = BoxContainer.ALIGNMENT_CENTER
+		turn.add_theme_constant_override(&"separation", 16)
+		col.add_child(turn)
+		var prev := _button("<  previous")
+		prev.pressed.connect(_cycle.bind(-1))
+		turn.add_child(prev)
+		var next := _button("next  >")
+		next.pressed.connect(_cycle.bind(1))
+		turn.add_child(next)
+
+
+func _page_trader(col: VBoxContainer) -> void:
+	var clones := (Profile.data.get("clones", []) as Array).size()
+	_head(col, "MOTHER BRASS", "\"%s\"" % HubLines.line_for(&"mother", clones, Run.depth))
+	_line(col, "Sunshards buy things that last: a clone keeps them through death. You earn shards by dying deep and finding journal pages.", 19, 0.7)
+	var list := _scroller(col)
+	var unlocks: Dictionary = Profile.data.get("unlocks", {})
+	var shards := int(Profile.data.get("sunshards", 0))
+	var active := String(Profile.data.get("active_kit", ""))
+	for uid: StringName in LoreData.META_UNLOCKS:
+		if uid == &"decay_ladder":
+			continue
+		var u: Dictionary = LoreData.META_UNLOCKS[uid]
+		var key := String(uid)
+		var owned := bool(unlocks.get(key, false))
+		var cost := int(u.get("cost", 0))
+		var kit := key.begins_with("kit_")
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override(&"separation", 10)
+		list.add_child(row)
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.add_theme_constant_override(&"separation", 0)
+		row.add_child(words)
+		_line(words, String(u.name).replace("Kit: ", "Start as "), 23)
+		_line(words, String(u.note), 17, 0.65)
+		var b := _button("%d shards" % cost if not owned else (("equipped" if active == key else "equip") if kit else "owned"))
+		b.disabled = (not owned and cost > shards) or (owned and not kit)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.custom_minimum_size = Vector2(116, 0)
+		b.pressed.connect(_buy.bind(key, cost, kit))
+		row.add_child(b)
+
+
+func _buy(key: String, cost: int, kit: bool) -> void:
+	var unlocks: Dictionary = Profile.data.get("unlocks", {})
+	if bool(unlocks.get(key, false)):
+		if kit:
+			Profile.data["active_kit"] = "" if String(Profile.data.get("active_kit", "")) == key else key
+	elif int(Profile.data.get("sunshards", 0)) >= cost:
+		Profile.data["sunshards"] = int(Profile.data.get("sunshards", 0)) - cost
+		unlocks[key] = true
+		Profile.data["unlocks"] = unlocks
+		if kit:
+			Profile.data["active_kit"] = key
+		Sfx.play(&"unlock")
+	Profile.save()
+	_refresh_shards()
+	_lay_page()
+
+
+func _page_journal(col: VBoxContainer) -> void:
+	var known: Dictionary = Profile.data.get("lore", {})
+	var found: Array = []
+	for fid: StringName in LoreData.FRAGMENTS:
+		if bool(known.get(String(fid), false)):
+			found.append(LoreData.FRAGMENTS[fid])
+	_head(col, "THE JOURNAL", "%d of %d pages found" % [found.size(), LoreData.FRAGMENTS.size()])
+	var list := _scroller(col)
+	for f: Dictionary in found:
+		var entry := VBoxContainer.new()
+		entry.add_theme_constant_override(&"separation", 2)
+		list.add_child(entry)
+		_line(entry, String(f.title), 24)
+		_line(entry, String(f.text), 19, 0.75)
+	if found.is_empty():
+		_line(list, "Pages turn up down below, on the dead and in quiet rooms.", 22, 0.8, true)

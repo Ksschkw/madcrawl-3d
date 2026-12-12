@@ -16,6 +16,20 @@ const TRAITS := {
 	&"vengeful": {"name": "Vengeful", "epithet": "the Bitter", "dmg": 1.2, "speed": 1.15},
 }
 
+## What each trait means to whoever has to fight it.
+const SAYS := {
+	&"fireproof": "Fire does not touch it.",
+	&"fast": "Moves much faster.",
+	&"vicious": "Hits much harder.",
+	&"ironhide": "Takes far more killing.",
+	&"regen": "Heals while you fight it, unless it burns.",
+	&"cunning": "Spots you from further away.",
+	&"greedy": "Carries a fat purse.",
+	&"lucky": "Some blows just miss.",
+	&"berserk": "Goes berserk once hurt.",
+	&"vengeful": "Quicker and meaner.",
+}
+
 const NAMES_GOBLIN := ["Grik", "Snag", "Brog", "Kriv", "Skab", "Murg", "Vex", "Dreg", "Tark", "Nub"]
 const NAMES_OGRE := ["Thok", "Grum", "Balgor", "Krag", "Hulk", "Maw", "Dorg", "Gorg"]
 const NAMES_BEAST := ["Fang", "Retch", "Skitter", "Gloom", "Blight", "Mire"]

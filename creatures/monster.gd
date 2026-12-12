@@ -1122,6 +1122,8 @@ func _physics_process(delta: float) -> void:
 		_fought += delta
 		if _fought >= after:
 			_go_berserk()
+	if state != S.DEAD and has_meta(&"regen_rate") and not statuses.has(&"burning"):
+		hp = minf(max_hp, hp + float(get_meta(&"regen_rate")) * delta)
 	_buff_cd -= delta
 	_shot_cd -= delta
 	_oil_cd -= delta
@@ -1402,6 +1404,11 @@ func _try_use_carried_item() -> bool:
 
 
 func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := &"blunt", poise_dmg := -1.0, zone := &"body", props: Array = []) -> void:
+	# a charmed one sometimes steps out from under a blow
+	if state != S.DEAD and not statuses.flag(&"cannot_act") and rng.randf() < float(get_meta(&"evade", 0.0)):
+		if world and world.get(&"player") and from == world.player:
+			world.player.said.emit("%s slips aside!" % display_name)
+		return
 	_kill_push = push
 	if push.length() < 0.01 and from != null and is_instance_valid(from):
 		_kill_push = (global_position - from.global_position).normalized() * 3.0
