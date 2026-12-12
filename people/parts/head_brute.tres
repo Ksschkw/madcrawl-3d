@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="RiderPart" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://people/rider_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://people/models/head_brute.glb" id="2"]
+[ext_resource type="Texture2D" path="res://people/models/head_brute_mask.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+title = "Brute face"
+slot = 1
+sex = 1
+model = ExtResource("2")
+mask = ExtResource("3")
+zone_light = Vector3(0.2026, 0.2000, 0.2000)
+marks = {
+"eye": Vector3(0.038, 0.146, -0.125),
+"brow": Vector3(0.04, 0.162, -0.145),
+"nose": Vector3(0, 0.095, -0.158),
+"mouth": Vector3(0, 0.059, -0.142),
+"chin": Vector3(0, 0.012, -0.128),
+"jaw": Vector3(0.072, 0.045, -0.075),
+"ear": Vector3(0.093, 0.14, -0.028),
+"floor": -0.014
+}

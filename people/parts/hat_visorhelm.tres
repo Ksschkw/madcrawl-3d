@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="RiderPart" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://people/rider_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://people/models/hat_visorhelm.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "Plumed visor helm"
+slot = 3
+sex = 0
+model = ExtResource("2")
+fits = {
+&"head_brute": {
+"offset": Vector3(-0.0000, 0.1239, -0.0398),
+"size": 0.5334,
+"turn": Vector3(0.00, 180.00, 0.00)
+},
+&"head_male_young": {
+"offset": Vector3(0.0000, 0.1142, -0.0376),
+"size": 0.6199,
+"turn": Vector3(0.00, 180.00, 0.00)
+},
+&"head_valkyrie": {
+"offset": Vector3(0.0000, 0.1496, -0.0204),
+"size": 0.5182,
+"turn": Vector3(0.00, 180.00, 0.00)
+},
+&"head_valkyrie_2": {
+"offset": Vector3(-0.0000, 0.1491, -0.0379),
+"size": 0.4934,
+"turn": Vector3(0.00, 180.00, 0.00)
+}
+}
+hides_hair = true

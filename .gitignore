@@ -1,0 +1,15 @@
+# Godot import cache
+.godot/
+
+# Exported web build (deployed to Vercel, not versioned)
+build/*
+!build/.gdignore
+
+# Raw generation output: large source images and models, kept on disk only
+raw/*
+!raw/.gdignore
+
+# Secrets and local settings
+.env*
+.vercel/
+.claude/settings.local.json

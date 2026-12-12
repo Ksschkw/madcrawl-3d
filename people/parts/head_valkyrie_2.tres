@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="RiderPart" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://people/rider_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://people/models/head_valkyrie_2.glb" id="2"]
+[ext_resource type="Texture2D" path="res://people/models/head_valkyrie_2_mask.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+title = "Amazon face"
+slot = 1
+sex = 2
+model = ExtResource("2")
+mask = ExtResource("3")
+zone_light = Vector3(0.1983, 0.2000, 0.2000)
+fit_as = &"head_valkyrie"
+marks = {
+"eye": Vector3(0.038, 0.169, -0.122),
+"brow": Vector3(0.04, 0.19, -0.14),
+"nose": Vector3(0, 0.125, -0.16),
+"mouth": Vector3(0, 0.09, -0.143),
+"chin": Vector3(0, 0.054, -0.123),
+"jaw": Vector3(0.06, 0.08, -0.068),
+"ear": Vector3(0.086, 0.165, -0.04),
+"floor": 0.032
+}

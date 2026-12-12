@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "game-design": {
+      "commit": "63e03fd59953988b5d0c34f9e7de9556913f0c15",
+      "computedHash": "5791ac93fddb9429861d3faef3cfa254070da4e490eb4c5abb0bd30bc8c0ee79",
+      "skillPath": "skills/game-development/game-design/SKILL.md",
+      "source": "benjaminasterA/antigravity-awesome-skills",
+      "sourceType": "github"
+    },
+    "roguelike": {
+      "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+      "computedHash": "3499ea41d885ca8d526095fda4777f5b110276a9c55ecb752f9db1867df1b2af",
+      "skillPath": "skills/genres/roguelike/SKILL.md",
+      "source": "AbhishekBarali/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

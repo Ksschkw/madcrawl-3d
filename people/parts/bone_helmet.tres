@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="RiderPart" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://people/rider_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://people/models/bone_helmet.glb" id="2"]
+[ext_resource type="Texture2D" path="res://people/models/bone_helmet_mask.png" id="3"]
+
+[resource]
+script = ExtResource("1")
+title = "Bone-horn helmet"
+slot = 3
+sex = 0
+model = ExtResource("2")
+mask = ExtResource("3")
+zone_light = Vector3(0.2000, 0.2000, 0.0610)
+fits = {
+&"head_f": {
+"offset": Vector3(0.0000, 0.0251, 0.0435),
+"size": 0.9162,
+"turn": Vector3(-11.20, 0, 0)
+},
+&"head_brute": {
+"offset": Vector3(0.0000, 0.0900, 0.0120),
+"size": 1.1800,
+"turn": Vector3(-6.00, 0, 0)
+},
+&"head_valkyrie": {
+"offset": Vector3(0.0000, 0.0850, 0.0120),
+"size": 1.1000,
+"turn": Vector3(0.00, 0, 0)
+}
+}
+hides_hair = true

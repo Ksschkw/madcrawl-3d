@@ -1,0 +1,2242 @@
+class_name Player
+extends CharacterBody3D
+## You. First person, easy controls:
+##   WASD move · mouse look · Shift run · Space jump
+##   LEFT CLICK swing (hold to keep swinging)     RIGHT CLICK kick (things, doors, you name it)
+##   E  take / use / descend whatever the prompt says      F  throw your torch
+##   1-4  quick slots     I  the pack     Q  shout
+## You start with a torch in the left hand: it is your light. Throw it and you are in the
+## dark, but whatever it lands on burns.
+
+signal hp_changed(hp: float, max_hp: float)
+signal breath_changed(breath: float, max_breath: float)
+signal offhand_changed
+signal died
+signal said(text: String)
+signal quick_used(slot: int)
+signal hit_landed(at: Vector3, amount: float, creature: Creature)
+
+var world: Node
+var hp := 30.0
+var max_hp := 30.0
+var breath := 100.0
+var max_breath := 100.0
+var walk_speed := 4.9
+var kick_power := 15.0
+var head_height := 1.65
+var voice_kind := "male"
+var voice_pitch := 1.0
+var gold := 0
+var keys := 0
+var pack := Pack.new()
+var equipped := {}             ## slot (&"weapon", &"armour", &"offhand") -> uid in the pack
+var strength := 4              ## carries 10 + this many slots
+var quick: Array[StringName] = [&"brew", &"firebomb", &"", &""]
+var pack_spell: SpellCircle    ## the inventory, conjured
+var wheel_spell: SpellCircle   ## the radial menu
+var skill_spell: SpellCircle   ## the Memories constellation tree (K)
+var vitals: VitalsProjection   ## health and quick slots, hanging in the air
+var xp_sys: XpSystem           ## Recall, Memories and learned skills
+var auto_explore: AutoExplore
+var weapon_id: StringName:
+	get:
+		return _equipped_id(&"weapon", &"fists")
+var armor_id: StringName:
+	get:
+		return _equipped_id(&"armour", &"rags")
+var shield_id: StringName:
+	get:
+		return _equipped_id(&"offhand", &"")
+var off_hand: Node3D           ## held item (torch, chicken, mug...) in the left hand
+var statuses: StatusSet
+var mouse_sens := 0.0025
+
+## what the HUD shows about what is in front of you
+var target: Creature           ## the thing your next swing would hit
+var focus: Node3D              ## the thing E would act on
+var focus_text := ""
+var lock: Creature             ## Z-targeting: the thing you are locked on to
+var _lock_auto := false        ## this lock took itself
+var _lock_veto: Creature       ## let go of by hand: not to be re-taken until it backs off
+var hit_zone := &"body"
+var last_slot := &"light_1"
+var guarding := false
+var parry_t := 0.0
+var riposte_t := 0.0
+var riposte_target: Creature
+var dodge_attack_t := 0.0
+var assists := {"parry_bonus": false, "slowmo_red": false, "hold_repeat": false}
+
+const LOCK_RANGE := 15.0
+const AUTO_LOCK_NEAR := 5.0    ## an enemy this close is locked on to by itself
+const AUTO_LOCK_FAR := 8.0     ## and let go past this
+
+@onready var head: Node3D = $Head
+@onready var cam: Camera3D = $Head/Camera
+@onready var hands: Node3D = $Head/Camera/Hands
+
+var _right: Node3D
+var _weapon_node: Node3D
+var _left_anchor: Node3D
+var _grip_r: Node3D             ## first-person fists, turned to close on what each hand holds
+var _grip_l: Node3D
+## F5: the camera swings out behind the shoulder and your own body is drawn. Aiming, reach and
+## everything else still work from the eyes (`eye()`), so nothing plays differently.
+var haul: Haul                  ## carrying a crate or barrel in both arms
+var third_person := true        ## the default view; F5 / P switches to first person
+var _tp_blend := 1.0            ## 0 first person .. 1 third person, eased
+var _wheel_t := 0.0             ## 0 .. 1 while the Tab wheel is up: the camera comes in
+var _ghosts: Array[MeshInstance3D] = []  ## the body again, faint, drawn over the wheel
+var _body: Node3D               ## the body seen in third person (a modular rider, or primitives)
+var _body_model: PlayerBody
+var _combat_t := 0.0            ## a fight just now: the body keeps squared up to it
+var _cam_pivot := Vector3.ZERO  ## the third-person camera follows a little behind the head
+var _cam_reach := 1.0           ## how far out of its full distance the walls let it be
+var _body_r: Node3D             ## things held in the body's hands
+var _body_l: Node3D
+const TP_OFFSET := Vector3(0.85, 0.5, 3.3)
+const TP_WHEEL := Vector3(0.55, 0.85, 0.72)   ## TP_OFFSET's share while the wheel is up
+const GHOST_ALPHA := 0.15                     ## how much of you shows over the wheel
+## the hands rig sits a little up and in, so the fists closed round the handles are on screen
+const HANDS_REST := Vector3(-0.03, 0.15, 0.03)
+var _tp_seen_swing := 0
+var _swing_t := 0.0
+var _swing_no := 0              ## goes up with every blow, for the third-person body
+var _rooted_t := 0.0            ## feet planted while you drink or eat
+var _swing_len := 0.3
+var _kick_t := 0.0
+var _swing_cd := 0.0
+var _kick_cd := 0.0
+var _buffered_swing := 0.0
+var _shake := 0.0
+var _bob := 0.0
+var _last_step := 0
+var _hurt_flash := 0.0
+var _leg: Node3D
+var _was_on_floor := true
+var _lock_marker: Label3D
+var _flick := 0.0
+var _fov_kick := 0.0
+var zoom := 0.0                  ## degrees the view has closed in (weapon compare)
+var _magnet := 0.0
+var _magnet_on: Creature
+var _lock_lost := 0.0
+var _dodge_t := 0.0            ## roll time left; the first stretch of it cannot be hit
+var _dodge_cd := 0.0
+var _dodge_dir := Vector3.ZERO
+var _combo := 0                ## 0, 1, 2 (the heavy finisher)
+var _combo_t := 0.0
+var _swing_step := 0
+var _breath_delay := 0.0
+var _guard_break_t := 0.0
+var _heavy_charging := false
+var _heavy_t := 0.0
+var _seen_tells := {}
+var _coated_effects: Array = []
+var _coated_hits := 0
+var _wisp_cd := 40.0
+var _charm_regen_acc := 0.0
+var _shuffling_used := false
+var _recharge_acc := 0.0
+const DODGE_TIME := 0.38
+const DODGE_SPEED := 11.0
+var _fall_speed := 0.0
+var _sharp_cd := 0.0
+var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+
+const HOLD := {
+	&"spear": Vector3(-1.05, 0.0, -0.1),
+	&"maul": Vector3(-0.75, 0.0, -0.1),
+	&"axe": Vector3(-0.55, 0.0, -0.15),
+	&"sword": Vector3(-0.55, 0.0, -0.1),
+}
+
+
+func _init() -> void:
+	statuses = StatusSet.new()
+	add_child(statuses)
+	xp_sys = XpSystem.new()
+	xp_sys.player = self
+	add_child(xp_sys)
+	auto_explore = AutoExplore.new(self)
+	add_child(auto_explore)
+	pack.changed.connect(_check_load)
+
+
+func setup(w: Node) -> void:
+	world = w
+	xp_sys.current_depth = Run.depth
+	Run.give_to(self)
+	if Profile.get(&"assists") is Dictionary:
+		for k: String in Profile.assists:
+			assists[k] = Profile.assists[k]
+	if Run.has_boon(&"bulk") and max_hp <= 30.0:
+		max_hp += 8.0
+		hp += 8.0
+	if has_charm(&"brewing"):
+		_brew_charm_copy()
+
+
+func _ready() -> void:
+	collision_mask |= DungeonView.SCENERY_LAYER
+	floor_max_angle = deg_to_rad(52.0)
+	haul = Haul.new()
+	haul.player = self
+	add_child(haul)
+	_build_hands()
+	Options.apply(self)
+	pack_spell = SpellCircle.new()
+	pack_spell.setup(InventoryScreen.new(self), Vector2i(1280, 800), false, 0.05)
+	cam.add_child(pack_spell)
+	wheel_spell = SpellCircle.new()
+	wheel_spell.setup(RadialMenu.new(self), Vector2i(1000, 1000), true, 0.12)
+	wheel_spell.free_mouse = false
+	wheel_spell.fill = 0.61      # owner: 'a lil too big' at 0.78; rings included it is 2/3 of the screen
+	cam.add_child(wheel_spell)
+	skill_spell = SpellCircle.new()
+	skill_spell.setup(SkillTreeScreen.new(xp_sys, self), Vector2i(1080, 1080), true, 0.005)
+	skill_spell.pause_world = true
+	cam.add_child(skill_spell)
+	xp_sys.leveled_up.connect(func(lvl: int) -> void:
+		said.emit("LEVEL %d! MEMORY AWAKENS!" % lvl)
+		Sfx.play(&"ui_praise", 2.0, 1.1)
+		Sfx.play(&"unlock", 0.0, 1.35)
+		kick_fov(9.0)
+		_shake = maxf(_shake, 0.55)
+		Clock.hold(&"levelup", 0.25, 0.50)
+		var flash := OmniLight3D.new()
+		flash.light_color = Color("ffdc6a")
+		flash.light_energy = 5.0
+		flash.omni_range = 10.0
+		flash.position = Vector3(0.0, 1.4, 0.0)
+		add_child(flash)
+		var ltw := flash.create_tween().set_ignore_time_scale(true).set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		ltw.tween_property(flash, ^"light_energy", 0.0, 0.55)
+		ltw.tween_callback(flash.queue_free)
+		if OS.get_cmdline_user_args().is_empty() and hp > 0.0 and skill_spell:
+			_open_level_up_deferred.call_deferred(lvl))
+	vitals = VitalsProjection.new(self)
+	cam.add_child(vitals)
+	hp_changed.emit(hp, max_hp)
+	breath_changed.emit(breath, max_breath)
+
+
+func _build_hands() -> void:
+	_build_body()
+	hands.position = HANDS_REST
+	_right = Node3D.new()
+	_right.position = Vector3(0.44, -0.44, -0.5)
+	hands.add_child(_right)
+	_grip_r = _gauntlet(1.0)
+	_right.add_child(_grip_r)
+	_left_anchor = Node3D.new()
+	_left_anchor.position = Vector3(-0.44, -0.46, -0.52)
+	hands.add_child(_left_anchor)
+	_grip_l = _gauntlet(-1.0)
+	_left_anchor.add_child(_grip_l)
+	var torch := Props.torch(true)
+	hold(torch)
+	_light_own_torch(torch)
+	_right.scale = Vector3.ONE * 0.62
+	_left_anchor.scale = Vector3.ONE * 0.62
+	var fill := OmniLight3D.new()
+	fill.light_color = Color(1.0, 0.75, 0.5)
+	fill.light_energy = 0.55
+	fill.omni_range = 2.5
+	fill.light_cull_mask = 2
+	fill.position = Vector3(0, 0.4, 0.3)
+	cam.add_child(fill)
+	_leg = Node3D.new()
+	Look.part(_leg, Look.box(Vector3(0.16, 0.14, 0.34)), Color("3a2a20"), Vector3(0, 0, -0.1))
+	Look.outline(_leg, 0.005)
+	_leg.position = Vector3(0.1, -0.9, -0.3)
+	_leg.visible = false
+	cam.add_child(_leg)
+	_show_weapon()
+	_layer(hands, 2)
+
+
+## A first-person armoured hand closed round a handle that runs along its local Y at the origin,
+## with the forearm reaching back out of the bottom corner of the screen. `side` 1 right, -1 left.
+func _gauntlet(side: float) -> Node3D:
+	var g := Node3D.new()
+	g.name = "Gauntlet"
+	var steel := Color("8d939c")
+	var dark := Color("4a4e55")
+	var leather := Color("5e3d27")
+	# back of the hand on the outside of the grip, knuckle plate across the front
+	Look.part(g, Look.box(Vector3(0.05, 0.125, 0.1)), steel, Vector3(side * 0.052, 0.0, 0.012))
+	Look.part(g, Look.box(Vector3(0.034, 0.13, 0.05)), dark, Vector3(side * 0.03, 0.0, -0.05))
+	# four fingers wrapped round the handle, tips tucked in on the palm side
+	for i in 4:
+		var y := 0.046 - i * 0.031
+		Look.part(g, Look.box(Vector3(0.07, 0.027, 0.034)), leather, Vector3(0.0, y, -0.04))
+		Look.part(g, Look.box(Vector3(0.03, 0.025, 0.05)), leather, Vector3(-side * 0.038, y, -0.012))
+	# thumb hooked over the top of the fingers
+	Look.part(g, Look.box(Vector3(0.03, 0.03, 0.08)), leather, Vector3(-side * 0.028, 0.072, -0.018), Vector3(0.0, side * 0.5, 0.0))
+	# wrist cuff, plated forearm and red sleeve running back towards the camera
+	var arm := Vector3(side * 0.28, -0.05, 1.0).normalized()
+	var rot := Vector3(PI * 0.5 - asin(arm.y), atan2(arm.x, arm.z), 0.0)
+	var wrist := Vector3(side * 0.045, -0.005, 0.07)
+	Look.part(g, Look.cyl(0.072, 0.066, 0.09, 10), Props.BRASS, wrist + arm * 0.05, rot)
+	Look.part(g, Look.cyl(0.058, 0.068, 0.5, 10), steel, wrist + arm * 0.33, rot)
+	Look.part(g, Look.box(Vector3(0.05, 0.03, 0.3)), dark, wrist + arm * 0.3 + Vector3(side * 0.05, 0.03, 0.0), Vector3(0.0, rot.y, 0.0))
+	Look.part(g, Look.cyl(0.08, 0.085, 0.5, 10), Color("8c2a22"), wrist + arm * 0.8, rot)
+	Look.outline(g, 0.006)
+	return g
+
+
+## Where you see from: the head, wherever the camera is (third person pulls it back).
+func eye() -> Vector3:
+	return head.global_position
+
+
+## Whether the last move ran into something that cuts.
+func _sharp_under() -> bool:
+	for i in get_slide_collision_count():
+		var other := get_slide_collision(i).get_collider()
+		if other is Node and (other as Node).has_meta(&"sharp"):
+			return true
+	return false
+
+
+## Coming down: onto a point it hurts from a hop, onto bare floor only from a real drop.
+func _land_hurt(speed: float) -> void:
+	if statuses.has(&"levitating"):
+		return
+	if _sharp_under():
+		if speed > 3.0:
+			_sharp_cd = 1.2
+			said.emit("You come down on something sharp!")
+			hurt(2.0 + speed * 0.7, &"pierce", null)
+	elif speed > 9.0:
+		said.emit("You land badly.")
+		hurt((speed - 9.0) * 2.5, &"blunt", null)
+
+
+## The body drawn in third person: the modular rider if its files are there, else primitives.
+func _build_body() -> void:
+	_body = Node3D.new()
+	_body.name = "Body"
+	add_child(_body)
+	_body_model = PlayerBody.make()
+	if _body_model:
+		_body.add_child(_body_model)
+		_body_hands()
+	else:
+		var steel := Color("8d939c")
+		var dark := Color("3d4047")
+		var red := Color("8c2a22")
+		for sx: float in [-1.0, 1.0]:
+			Look.part(_body, Look.box(Vector3(0.17, 0.8, 0.2)), dark, Vector3(sx * 0.12, 0.4, 0.0))
+			Look.part(_body, Look.box(Vector3(0.2, 0.12, 0.28)), Color("4a3222"), Vector3(sx * 0.12, 0.06, -0.04))
+			Look.part(_body, Look.box(Vector3(0.14, 0.56, 0.15)), steel, Vector3(sx * 0.34, 1.1, 0.0))
+			Look.part(_body, Look.ball(0.12), steel, Vector3(sx * 0.32, 1.38, 0.0))
+		Look.part(_body, Look.box(Vector3(0.52, 0.62, 0.32)), steel, Vector3(0.0, 1.1, 0.0))
+		Look.part(_body, Look.box(Vector3(0.38, 0.7, 0.34)), red, Vector3(0.0, 1.0, 0.0))
+		Look.part(_body, Look.cyl(0.17, 0.19, 0.3, 12), steel, Vector3(0.0, 1.6, 0.0))
+		Look.part(_body, Look.ball(0.17, 0.2), steel, Vector3(0.0, 1.75, 0.0))
+		Look.part(_body, Look.box(Vector3(0.26, 0.04, 0.05)), Color("101014"), Vector3(0.0, 1.62, -0.17))
+		Look.part(_body, Look.box(Vector3(0.5, 0.7, 0.04)), red, Vector3(0.0, 1.0, 0.2), Vector3(0.12, 0.0, 0.0))
+		_body_r = Node3D.new()
+		_body_r.position = Vector3(0.34, 0.8, -0.08)
+		_body.add_child(_body_r)
+		_body_l = Node3D.new()
+		_body_l.position = Vector3(-0.34, 0.8, -0.08)
+		_body.add_child(_body_l)
+		Look.outline(_body, 0.012)
+	_body.visible = false
+
+
+func _body_hands() -> void:
+	_body_r = Node3D.new()
+	_body_model.socket(&"HandR").add_child(_body_r)
+	_body_l = Node3D.new()
+	_body_model.socket(&"HandL").add_child(_body_l)
+
+
+## Copies what the hands hold, and the armour you wear, onto the third-person body.
+func _dress_body() -> void:
+	if _body == null:
+		return
+	if _body_model and _body_model.armour != armor_id and is_inside_tree():
+		_body_model.dress(armor_id)
+		_body_hands()
+	else:
+		for n: Node in _body_r.get_children() + _body_l.get_children():
+			n.queue_free()
+	var w := Items.weapon_model(weapon_id)
+	_body_grip(_body_r, w, false, 1.0)
+	if off_hand and off_hand.name == "Torch":
+		var t := Props.torch(true)
+		for l: Light3D in t.find_children("*", "Light3D", true, false):
+			l.queue_free()     # the hand-held torch already lights the world
+		_body_grip(_body_l, t, true, -1.0)
+
+
+func _body_grip(on: Node3D, thing: Node3D, upright: bool, side: float) -> void:
+	on.add_child(thing)
+	if _body_model == null:
+		thing.rotation = Vector3(-0.9 if not upright else -0.2, 0.0, 0.0)
+		return
+	# the hand socket has the model's axes: a blade points ahead, a torch stands up and out
+	var along := Vector3(0.55 * side, 1.0, -0.25).normalized() if upright else Vector3(0.0, 0.3, -1.0).normalized()
+	thing.quaternion = Quaternion(Vector3.UP, along)
+	thing.position = -along * (0.12 if upright else 0.05)
+
+
+func toggle_third_person() -> void:
+	third_person = not third_person
+	said.emit("THIRD PERSON  [F5 / P]" if third_person else "FIRST PERSON  [F5 / P]")
+	Sfx.play(&"ui_pick", -6.0)
+
+
+## Eases the camera between the eyes and over the shoulder, keeps it out of walls, and swaps
+## which you see: your fists (layer 2) or your body.
+func _third_person_view(delta: float, spd: float) -> void:
+	_tp_blend = move_toward(_tp_blend, 1.0 if third_person else 0.0, delta * 4.0)
+	var k := smoothstep(0.0, 1.0, _tp_blend)
+	var show_body := k > 0.35
+	_body.visible = show_body
+	# hide the fists by layer, not visibility: the torch's light rides in the left one
+	cam.set_cull_mask_value(2, not show_body)
+	hands.position = HANDS_REST
+	if k <= 0.0:
+		return
+	var from := head.global_position
+	if _cam_pivot.distance_to(from) > 3.0:
+		_cam_pivot = from
+	# a soft follow: quick sideways, slower up and down, so jumps and steps do not jolt
+	var flat := 1.0 - exp(-18.0 * delta)
+	_cam_pivot.x = lerpf(_cam_pivot.x, from.x, flat)
+	_cam_pivot.z = lerpf(_cam_pivot.z, from.z, flat)
+	_cam_pivot.y = lerpf(_cam_pivot.y, from.y, 1.0 - exp(-10.0 * delta))
+	var wheel_up := wheel_spell != null and wheel_spell.is_open
+	_wheel_t = move_toward(_wheel_t, 1.0 if wheel_up else 0.0, delta * 5.0)
+	_ghost_body(wheel_up and show_body)
+	# the wheel brings the camera in a little, and you more to the middle of it
+	var offset := TP_OFFSET * Vector3.ONE.lerp(TP_WHEEL, smoothstep(0.0, 1.0, _wheel_t)) * k
+	var to := head.global_transform * offset + (_cam_pivot - from) * k
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.exclude = [get_rid()]
+	q.collision_mask = ~DungeonView.SCENERY_LAYER
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var whole := maxf(0.01, from.distance_to(to))
+	var room := 1.0
+	if hit:
+		room = clampf((from.distance_to(hit.position) - 0.25) / whole, 0.0, 1.0)
+	# walls pull the camera in at once; it eases back out
+	_cam_reach = room if room < _cam_reach else move_toward(_cam_reach, room, delta * 1.8)
+	var want := head.global_transform.basis.inverse() * ((to - from) * _cam_reach)
+	cam.position = cam.position * (1.0 - 0.7 * k) + want
+	# the hands (and the torch light in them) stay at the eyes while the camera pulls back
+	hands.position = HANDS_REST - cam.position
+	_drive_body(delta)
+
+
+## The body again, faint, after the wheel has been drawn: the disc then reads as in front of
+## you. Built as the wheel opens (what you wear can change) and dropped as it shuts.
+func _ghost_body(on: bool) -> void:
+	if on == not _ghosts.is_empty():
+		return
+	if not on:
+		for g in _ghosts:
+			if is_instance_valid(g):
+				g.queue_free()
+		_ghosts.clear()
+		return
+	for mi: MeshInstance3D in _body.find_children("*", "MeshInstance3D", true, false):
+		if not mi.is_visible_in_tree() or mi.mesh == null:
+			continue
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/ghost.gdshader")
+		mat.render_priority = 120
+		mat.set_shader_parameter(&"alpha", GHOST_ALPHA)
+		var was: Material = mi.material_override if mi.material_override else mi.get_active_material(0)
+		if was is ShaderMaterial:
+			for name: StringName in [&"albedo", &"tint"]:
+				var v: Variant = (was as ShaderMaterial).get_shader_parameter(name)
+				if v != null:
+					mat.set_shader_parameter(name, v)
+		elif was is BaseMaterial3D:
+			mat.set_shader_parameter(&"tint", (was as BaseMaterial3D).albedo_color)
+			if (was as BaseMaterial3D).albedo_texture:
+				mat.set_shader_parameter(&"albedo", (was as BaseMaterial3D).albedo_texture)
+		var ghost := MeshInstance3D.new()
+		ghost.mesh = mi.mesh
+		ghost.skin = mi.skin
+		ghost.transform = mi.transform
+		ghost.material_override = mat
+		ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ghost.extra_cull_margin = 2.0
+		mi.get_parent().add_child(ghost)
+		ghost.skeleton = mi.skeleton
+		_ghosts.append(ghost)
+
+
+## The third-person body: what it is doing, and which blow it is throwing.
+func _drive_body(delta: float) -> void:
+	_combat_t = maxf(0.0, _combat_t - delta)
+	# counted, not guessed from the timer: a blow thrown before the last one ran out counts too
+	var new_swing := _swing_no != _tp_seen_swing
+	_tp_seen_swing = _swing_no
+	if _body_model == null:
+		# primitive body: swing the right arm's hand forward on a blow
+		_body_r.rotation.x = -sin(swing_progress() * PI) * 1.4
+		return
+	if _body_model.armour != armor_id:
+		_dress_body()
+	if new_swing:
+		_combat_t = 3.0
+		_body_model.swing([&"attack", &"slash_l", &"heavy"][clampi(_swing_step, 0, 2)],
+				_swing_len * 0.45, _swing_len)
+	_body_model.drive(delta, {
+		"velocity": velocity, "on_floor": is_on_floor(), "aim_yaw": global_rotation.y,
+		"combat": lock != null or guarding or _combat_t > 0.0 or off_hand != null and off_hand.name != "Torch",
+		"guarding": guarding, "roll_dir": _dodge_dir if _dodge_t > 0.0 else Vector3.ZERO,
+		"dead": hp <= 0.0,
+	})
+
+
+## A one-off move of the third-person body (a drink, a kick, a flinch).
+func _body_act(clip: StringName, seconds: float, speed := 1.0, from := 0.0) -> void:
+	if _body_model:
+		_body_model.act(clip, seconds, speed, from)
+
+
+func _show_weapon() -> void:
+	if _weapon_node:
+		_weapon_node.queue_free()
+	_weapon_node = Items.weapon_model(weapon_id)
+	_weapon_node.position = Vector3(0, -0.05, 0)
+	_weapon_node.rotation = HOLD.get(weapon_id, Vector3(-0.5, 0, -0.15))
+	_right.add_child(_weapon_node)
+	_layer(_weapon_node, 2)
+	# the fist closes on the handle, so it turns with the weapon
+	_grip_r.position = _weapon_node.position
+	_grip_r.rotation = _weapon_node.rotation
+	_dress_body()
+
+
+func _equipped_id(slot: StringName, bare: StringName) -> StringName:
+	var s := pack.get_uid(equipped.get(slot, 0))
+	return s.id if s else bare
+
+
+## Puts `s` on, and hands back what was in that slot (null if nothing), out of the pack.
+func swap_equipped(slot: StringName, s: ItemStack) -> ItemStack:
+	var old := pack.take(equipped.get(slot, 0))
+	equipped[slot] = pack.add(s).uid
+	if slot == &"weapon" and _right:
+		_show_weapon()
+	return old
+
+
+func add_item(id: StringName, n := 1) -> void:
+	pack.add(ItemStack.make(id, n))
+
+
+func has_charm(id: StringName) -> bool:
+	return pack.count(id) > 0
+
+
+func charm_power(id: StringName) -> int:
+	return pack.count(id)
+
+
+func _brew_charm_copy() -> void:
+	var pots: Array[ItemStack] = []
+	for s: ItemStack in pack.stacks:
+		if s.def().get("cat") == &"potion":
+			pots.append(s)
+	if not pots.is_empty() and not pack.full():
+		var src := pots[randi() % pots.size()]
+		var copy := ItemStack.make(src.id, 1)
+		copy.known = src.known
+		pack.add(copy)
+
+
+func can_do(s: ItemStack, use: StringName) -> bool:
+	if s == null or use not in s.def().uses or not Items.usable(s.def(), use):
+		return false
+	if use == &"zap" and s.charges <= 0:
+		return false
+	# what you already hold or wear cannot be put on again
+	return not (use in [&"wield", &"wear"] and s.uid in equipped.values())
+
+
+## What E does: the first of its uses that can be done now.
+func primary_use(s: ItemStack) -> StringName:
+	for use: StringName in s.def().uses:
+		if can_do(s, use):
+			return use
+	return &""
+
+
+func use_stack(uid: int, use: StringName) -> void:
+	var s := pack.get_uid(uid)
+	if not can_do(s, use):
+		return
+	var def := s.def()
+	match use:
+		&"wield", &"wear":
+			var slot: StringName = &"offhand" if (use == &"wear" and bool(def.get("off_hand", false))) else def.cat
+			equipped[slot] = uid
+			if use == &"wield":
+				_show_weapon()
+			if s.runic != &"" and not s.runic_known:
+				var is_w := slot == &"weapon"
+				if CharmData.is_bad_runic(s.runic, is_w):
+					s.runic_known = true
+					s.known = true
+			if slot == &"offhand":
+				offhand_changed.emit()
+			said.emit(("Equipped " if use == &"wield" else "Wearing ") + Run.display_name(s))
+			pack.changed.emit()
+		&"drink":
+			_drink_stack(s)
+		&"throw":
+			throw_stack(s)
+		&"pour":
+			_pour(s)
+		&"read":
+			_read_scroll(s)
+		&"burn":
+			_burn_scroll(s)
+		&"zap":
+			_zap_wand(s)
+		&"snap":
+			_snap_wand(s)
+		&"eat":
+			_eat_food(s)
+		&"plant":
+			_plant_seed(s)
+		&"coat":
+			_coat_weapon(s)
+		&"decoy":
+			_drop_decoy(s)
+		&"offer":
+			if focus is Shrine:
+				(focus as Shrine).interact(self)
+			else:
+				said.emit("take this to a Shrine")
+
+
+func _pour(s: ItemStack) -> void:
+	var def := s.def()
+	pack.take(s.uid)
+	var at := global_position - global_basis.z * 1.2
+	var ctx := EffectCtx.make(world, self, null, at)
+	ctx.item = def
+	Effects.apply(def.on_pour, ctx)
+	Run.identify(def.id)
+	said.emit("poured the " + Run.display_name(s))
+	Bus.item_used.emit(def.id, &"pour", self)
+
+
+func _auto_target_stack(uses_needed: StringName) -> ItemStack:
+	if uses_needed == &"identify":
+		for st: ItemStack in pack.stacks:
+			if not Run.is_known(st.id) or not st.known or (st.runic != &"" and not st.runic_known):
+				return st
+	if uses_needed == &"recharge":
+		for st: ItemStack in pack.stacks:
+			if st.def().get("cat") == &"wand" and st.charges < WandData.max_charges(st):
+				return st
+	var w := pack.get_uid(equipped.get(&"weapon", 0))
+	if w != null and w.id != &"fists":
+		return w
+	var a := pack.get_uid(equipped.get(&"armour", 0))
+	if a != null and a.id != &"rags":
+		return a
+	for st: ItemStack in pack.stacks:
+		if st.def().get("cat") in [&"weapon", &"armour", &"wand"]:
+			return st
+	return null
+
+
+func _read_scroll(s: ItemStack) -> void:
+	_body_act(&"cast", 0.8, 1.7)
+	var def := s.def()
+	var on_list: Array = def.get("on_read", [])
+	pack.take(s.uid)
+	var ctx := EffectCtx.make(world, self, self, global_position)
+	ctx.item = def
+	for e: Dictionary in on_list:
+		if e.get("do") in [&"enchant", &"identify", &"recharge"] and ctx.stack == null:
+			ctx.stack = _auto_target_stack(e.get("do"))
+	Effects.apply(on_list, ctx)
+	Run.identify(def.id)
+	if ctx.stack != null:
+		said.emit("%s -> %s" % [def.name, Run.display_name(ctx.stack)])
+	else:
+		said.emit("read " + def.name)
+	Sfx.play(&"ui_praise", -2.0, 1.15)
+	Bus.item_used.emit(def.id, &"read", self)
+
+
+func _burn_scroll(s: ItemStack) -> void:
+	var def := s.def()
+	pack.take(s.uid)
+	var at := global_position - global_basis.z * 1.4
+	var ctx := EffectCtx.make(world, self, target, at)
+	ctx.item = def
+	Effects.apply(def.get("on_burn", []), ctx)
+	Run.identify(def.id)
+	said.emit("burned " + def.name)
+	Sfx.at(&"ignite", at, -2.0, 1.1)
+	Bus.item_used.emit(def.id, &"burn", self)
+
+
+func _ray_aim_point(max_dist := 18.0) -> Dictionary:
+	var from := eye()
+	var dir := -cam.global_basis.z
+	var best_c: Creature = null
+	var best_d := max_dist
+	for c: Creature in world.creatures:
+		if not c.alive():
+			continue
+		var to := c.global_position + Vector3.UP * (c.head_height * 0.55) - from
+		var proj := to.dot(dir)
+		if proj > 0.3 and proj < best_d:
+			var perp := (to - dir * proj).length()
+			if perp <= c.hit_radius + 0.55:
+				best_d = proj
+				best_c = c
+	var hit_pos := best_c.global_position + Vector3.UP * (best_c.head_height * 0.5) if best_c else (from + dir * minf(10.0, max_dist))
+	return {"creature": best_c, "pos": hit_pos}
+
+
+func _zap_wand(s: ItemStack) -> void:
+	_body_act(&"cast", 0.6, 2.2, 0.15)
+	var affix: Dictionary = WandData.AFFIXES.get(s.affix, {})
+	var cost: int = int(affix.get("charge_cost", 1))
+	if s.charges < cost:
+		said.emit("wand is dry")
+		return
+	var def := s.def()
+	if randf() < float(affix.get("fizzle", 0.0)):
+		said.emit("wand fizzled")
+		Sfx.play(&"ui_pick", -4.0, 0.7)
+		return
+	s.charges -= cost
+	var aim := _ray_aim_point()
+	var at: Vector3 = aim.pos
+	var tgt: Node3D = aim.creature
+	var ctx := EffectCtx.make(world, self, tgt, at)
+	ctx.item = def
+	ctx.stack = s
+	ctx.power = 1.0 + 0.25 * maxf(0.0, float(s.enchant)) + 0.25 * float(affix.get("power_bonus", 0.0))
+	if affix.get("random_effect", false):
+		var wids := Defs.ids_of(&"wand")
+		var rdef := Defs.item(wids[randi() % wids.size()])
+		Effects.apply(rdef.get("on_zap", []), ctx)
+	else:
+		Effects.apply(def.get("on_zap", []), ctx)
+	if float(affix.get("hp_cost", 0.0)) > 0.0:
+		hurt(float(affix.hp_cost), &"magic", self)
+	if randf() < float(affix.get("self_burn", 0.0)):
+		statuses.add(&"burning", 4.0, 1, self)
+	if randf() < float(affix.get("self_shock", 0.0)):
+		hurt(3.0, &"shock", self)
+	if float(affix.get("recoil", 0.0)) > 0.0:
+		velocity += cam.global_basis.z * float(affix.recoil)
+	Run.identify(def.id)
+	_wand_beam(eye() - cam.global_basis.z * 0.5 + cam.global_basis.x * 0.2, at, def.get("color", Color.CYAN))
+	Sfx.play(&"perk", -1.0, 1.3)
+	said.emit(Run.display_name(s))
+	pack.changed.emit()
+	Bus.item_used.emit(def.id, &"zap", self)
+
+
+func _snap_wand(s: ItemStack) -> void:
+	var def := s.def()
+	var affix: Dictionary = WandData.AFFIXES.get(s.affix, {})
+	pack.take(s.uid, 1)
+	var at := global_position - global_basis.z * 2.2
+	var ctx := EffectCtx.make(world, self, target, at)
+	ctx.item = def
+	ctx.power = (1.0 + 0.25 * maxf(0.0, float(s.enchant)) + 0.25 * float(affix.get("power_bonus", 0.0))) * 1.5
+	Effects.apply(def.get("on_snap", def.get("on_zap", [])), ctx)
+	Run.identify(def.id)
+	_wand_beam(eye() - cam.global_basis.z * 0.4, at, def.get("color", Color.WHITE))
+	Sfx.at(&"boom", at, 0.0, 1.3)
+	said.emit("SNAPPED " + def.name)
+	Bus.item_used.emit(def.id, &"snap", self)
+
+
+func _wand_beam(from: Vector3, to: Vector3, col: Color) -> void:
+	var diff := to - from
+	var length := diff.length()
+	if length < 0.1 or world == null:
+		return
+	var m := MeshInstance3D.new()
+	m.mesh = Look.cyl(0.035, 0.035, length, 6)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 3.0
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.material_override = mat
+	world.add_child(m)
+	m.global_position = (from + to) * 0.5
+	m.look_at(to, Vector3.UP)
+	m.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	var tw := m.create_tween()
+	tw.tween_property(mat, ^"albedo_color:a", 0.0, 0.25)
+	tw.tween_callback(m.queue_free)
+
+
+func _eat_food(s: ItemStack) -> void:
+	_body_act(&"drink", 0.9, 3.0, 0.8)
+	_rooted_t = 0.75
+	var def := s.def()
+	pack.take(s.uid)
+	var ctx := EffectCtx.make(world, self, self, global_position)
+	ctx.item = def
+	if def.id == &"meat" and has_charm(&"carnivore"):
+		statuses.add(&"strong", 15.0, 1, self)
+		heal(4.0)
+	else:
+		Effects.apply(def.get("on_eat", []), ctx)
+	Sfx.play(&"ui_pick", 0.0, 0.85)
+	said.emit("ate " + def.name)
+	Bus.item_used.emit(def.id, &"eat", self)
+
+
+func _plant_seed(s: ItemStack) -> void:
+	var def := s.def()
+	pack.take(s.uid)
+	var at := global_position - global_basis.z * 1.4
+	var ctx := EffectCtx.make(world, self, null, at)
+	ctx.item = def
+	Effects.apply(def.get("on_plant", []), ctx)
+	Sfx.at(&"land", at, -2.0, 0.9)
+	said.emit("planted " + def.name)
+	Bus.item_used.emit(def.id, &"plant", self)
+
+
+func _coat_weapon(s: ItemStack) -> void:
+	var def := s.def()
+	pack.take(s.uid)
+	_coated_effects = def.get("on_throw", def.get("on_drink", [])).duplicate()
+	_coated_hits = 5
+	Run.identify(def.id)
+	Sfx.play(&"perk", -2.0, 1.1)
+	said.emit("coated blade with " + Run.display_name(s))
+	Bus.item_used.emit(def.id, &"coat", self)
+
+
+func _drop_decoy(s: ItemStack) -> void:
+	drop_stack(s.uid)
+	world.noise(global_position, 10.0)
+	said.emit("left decoy")
+
+
+func toggle_explore() -> void:
+	if auto_explore:
+		auto_explore.toggle()
+
+
+func open_skills() -> void:
+	if hp > 0.0 and not SpellCircle.showing() and skill_spell:
+		skill_spell.open()
+
+
+func _open_level_up_deferred(lvl: int) -> void:
+	var tree := get_tree()
+	if tree:
+		await tree.create_timer(0.45, true, false, true).timeout
+	if not is_inside_tree() or hp <= 0.0 or skill_spell == null:
+		return
+	if SpellCircle.showing() and not skill_spell.is_open:
+		for spell: SpellCircle in [pack_spell, wheel_spell]:
+			if spell and spell.is_open:
+				spell.close()
+	skill_spell.open()
+	if skill_spell.content and skill_spell.content.has_method(&"trigger_levelup_fx"):
+		skill_spell.content.call(&"trigger_levelup_fx", lvl)
+
+
+## Puts the whole stack on the floor in front of you.
+func drop_stack(uid: int) -> void:
+	var s := pack.get_uid(uid)
+	if s == null or s.id == &"rags":
+		return
+	var slot: Variant = equipped.find_key(uid)
+	pack.take(uid, s.count)
+	if slot != null:
+		equipped.erase(slot)
+		if slot == &"weapon" and _right:
+			_show_weapon()
+	var at := global_position - global_basis.z * 1.4
+	at.y = world.map.height_at(at)
+	var kind := &"weapon" if s.def().cat == &"weapon" else (&"armor" if s.def().cat == &"armour" else &"consumable")
+	var loot := Loot.make(world, kind, s.id, at)
+	loot.stack = s
+	world.add_child(loot)
+	Sfx.play(&"land", -6.0, 1.3)
+
+
+func bind_quick(i: int, id: StringName) -> void:
+	# one slot per thing
+	for k in quick.size():
+		if quick[k] == id:
+			quick[k] = &""
+	quick[i] = id
+	Sfx.play(&"ui_pick")
+
+
+## Keys 1-4: wear it, drink it, throw it, or trigger a bound active skill.
+func use_quick(i: int) -> void:
+	var id := quick[i]
+	if id == &"":
+		said.emit("nothing on that key")
+		return
+	if SkillData.ALL.has(id):
+		if xp_sys and xp_sys.activate_skill(id, self, world):
+			quick_used.emit(i)
+		elif xp_sys and xp_sys.cooldown_left(id) > 0.0:
+			said.emit("%s cooling down (%.1fs)" % [SkillData.ALL[id].name, xp_sys.cooldown_left(id)])
+		else:
+			said.emit("memory not ready")
+		return
+	var s := pack.find(id)
+	if s == null:
+		said.emit("none left")
+		return
+	var use := primary_use(s)
+	if use != &"":
+		use_stack(s.uid, use)
+		quick_used.emit(i)
+
+
+func open_pack() -> void:
+	if hp > 0.0 and not SpellCircle.showing():
+		pack_spell.open()
+
+
+func open_wheel() -> void:
+	if hp > 0.0 and not SpellCircle.any_open():
+		wheel_spell.open()
+
+
+func shout() -> void:
+	Babble.voice(voice_kind, "shout", global_position, voice_pitch)
+	world.noise(global_position, 22.0)
+	said.emit("HEY!")
+
+
+func throw_off_hand() -> void:
+	_throw()
+
+
+func _check_load() -> void:
+	pack.slots = 10 + strength
+	if pack.over():
+		statuses.add(&"burdened")
+	else:
+		statuses.remove(&"burdened")
+
+
+## The player's torch lights the world, not the hands holding it.
+func _light_own_torch(torch: Node3D) -> void:
+	for l: OmniLight3D in torch.find_children("*", "OmniLight3D", true, false):
+		l.omni_range = 11.0
+		l.light_energy = 1.3
+		l.light_cull_mask = 1
+		l.shadow_enabled = world.lantern_shadows
+		l.set_meta(&"base", 1.3)
+		# from in front of you, so the walls ahead get it and your fist doesn't
+		l.position = Vector3(0.3, 1.1, -0.6)
+
+
+func _layer(root: Node, layer: int) -> void:
+	if root is VisualInstance3D and not (root is Light3D):
+		(root as VisualInstance3D).layers = 1 << (layer - 1)
+	for gi: Node in root.find_children("*", "VisualInstance3D", true, false):
+		if not (gi is Light3D):
+			(gi as VisualInstance3D).layers = 1 << (layer - 1)
+
+
+## Puts something in the off hand (dropping what was there).
+func hold(item: Node3D) -> void:
+	if off_hand:
+		_drop_off_hand()
+	off_hand = item
+	if item.get_parent():
+		item.get_parent().remove_child(item)
+	_left_anchor.add_child(item)
+	item.transform = Transform3D.IDENTITY
+	_layer(item, 2)
+	if item.name == "Torch":
+		_light_own_torch(item)
+	match item.name:
+		"Torch":
+			item.position = Vector3(0, -0.05, 0)
+			item.rotation = Vector3(-0.25, 0, 0.12)
+		"Chicken":
+			item.position = Vector3(0.05, -0.15, -0.05)
+			item.rotation = Vector3(0, PI, 0)
+		_:
+			item.position = Vector3(0, -0.02, 0)
+	# the left fist closes on a torch's handle; anything else sits on the knuckles
+	if item.name == "Torch":
+		_grip_l.position = item.position
+		_grip_l.rotation = item.rotation
+	else:
+		_grip_l.position = Vector3(0.0, -0.09, 0.02)
+		_grip_l.rotation = Vector3(-0.3, 0.0, 0.0)
+	_dress_body()
+
+
+func _drop_off_hand() -> void:
+	if off_hand == null:
+		return
+	var item := off_hand
+	off_hand = null
+	_layer(item, 1)
+	var p := Pickup.wrap(world, item)
+	world.add_child(p)
+	p.throw_from(eye() - cam.global_basis.z * 0.6, -cam.global_basis.z * 2.0, self)
+
+
+# --- input ----------------------------------------------------------------------------------
+
+## Looking runs in _input, ahead of the interface, so nothing drawn on screen can swallow it.
+func _input(event: InputEvent) -> void:
+	if hp <= 0.0 or SpellCircle.any_open():
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if lock != null:
+			# locked on: a hard flick of the mouse hops to the next enemy that way
+			_flick += (event as InputEventMouseMotion).relative.x
+			if absf(_flick) > 160.0:
+				_switch_lock(signf(_flick))
+				_flick = 0.0
+		else:
+			_look((event as InputEventMouseMotion).relative * mouse_sens)
+	elif event is InputEventPanGesture:
+		# some touchpads send a two-finger drag as a pan gesture instead of motion
+		_look((event as InputEventPanGesture).delta * 0.04)
+
+
+func _look(by: Vector2) -> void:
+	rotate_y(-by.x)
+	head.rotate_x(-by.y)
+	head.rotation.x = clampf(head.rotation.x, -1.45, 1.45)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if SpellCircle.any_open():
+		return
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and hp > 0.0:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE and hp > 0.0:
+		toggle_lock()
+	if event is InputEventKey and event.pressed and not event.echo and hp > 0.0:
+		match (event as InputEventKey).physical_keycode:
+			KEY_F5, KEY_P:
+				toggle_third_person()
+				get_viewport().set_input_as_handled()
+			KEY_TAB:
+				open_wheel()
+				get_viewport().set_input_as_handled()
+			KEY_Z:
+				toggle_lock()
+			KEY_C, KEY_CTRL:
+				_dodge()
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				use_quick((event as InputEventKey).physical_keycode - KEY_1)
+			KEY_I:
+				open_pack()
+				get_viewport().set_input_as_handled()
+			KEY_K:
+				open_skills()
+				get_viewport().set_input_as_handled()
+			KEY_X, KEY_G:
+				toggle_explore()
+				get_viewport().set_input_as_handled()
+			KEY_R:
+				if focus and is_instance_valid(focus) and focus.has_method(&"steal"):
+					focus.call(&"steal", self)
+					get_viewport().set_input_as_handled()
+
+
+func _spend_breath(amt: float) -> void:
+	if amt <= 0.0:
+		return
+	breath = maxf(0.0, breath - amt)
+	_breath_delay = 0.65
+	breath_changed.emit(breath, max_breath)
+
+
+func _tick_charms(delta: float) -> void:
+	if has_charm(&"regeneration") and hp > 0.0 and hp < max_hp:
+		_charm_regen_acc += 0.2 * float(charm_power(&"regeneration")) * delta
+		if _charm_regen_acc >= 0.5:
+			var amt := floorf(_charm_regen_acc * 2.0) * 0.5
+			_charm_regen_acc -= amt
+			heal(amt)
+	if has_charm(&"wisps"):
+		_wisp_cd -= delta
+		if _wisp_cd <= 0.0 and world:
+			_wisp_cd = 60.0
+			Effects.apply([{"do": &"summon", "kind": &"rat", "ally": true, "secs": 30.0}], EffectCtx.make(world, self, null, global_position))
+	if has_charm(&"shuffling") and not _shuffling_used and hp < max_hp * 0.25 and world:
+		_shuffling_used = true
+		for c: Creature in world.creatures:
+			if c.alive() and c._flat_dist(global_position) < 12.0:
+				Effects.apply([{"do": &"teleport", "radius": 1.0}], EffectCtx.make(world, self, c, c.global_position))
+		said.emit("CHARM OF SHUFFLING!")
+	var wisdom := 1.0 + 0.3 * float(charm_power(&"wisdom"))
+	_recharge_acc += delta * wisdom
+	if _recharge_acc >= 1.0:
+		var step := _recharge_acc
+		_recharge_acc = 0.0
+		for s: ItemStack in pack.stacks:
+			if s.def().get("cat") == &"wand" and s.charges < WandData.max_charges(s):
+				var rt := WandData.recharge_time(s)
+				var prog := float(s.get_meta(&"rprog", 0.0)) + step
+				if prog >= rt:
+					s.charges += 1
+					prog -= rt
+					pack.changed.emit()
+				s.set_meta(&"rprog", prog)
+
+
+func _physics_process(delta: float) -> void:
+	if hp <= 0.0:
+		return
+	var busy := SpellCircle.any_open() or CompareCard.open_now
+	var turn := float(Input.is_physical_key_pressed(KEY_L)) - float(Input.is_physical_key_pressed(KEY_J))
+	var tilt := float(Input.is_physical_key_pressed(KEY_U))
+	if not busy and (turn != 0.0 or tilt != 0.0):
+		_look(Vector2(turn * 2.2 * delta, -tilt * 1.6 * delta))
+	_swing_cd -= delta
+	_kick_cd -= delta
+	_dodge_cd -= delta
+	_combo_t -= delta
+	_buffered_swing -= delta
+	parry_t = maxf(0.0, parry_t - delta)
+	riposte_t = maxf(0.0, riposte_t - delta)
+	dodge_attack_t = maxf(0.0, dodge_attack_t - delta)
+	_guard_break_t = maxf(0.0, _guard_break_t - delta)
+	_breath_delay = maxf(0.0, _breath_delay - delta)
+	if _guard_break_t <= 0.0 and not busy and not statuses.flag(&"cannot_act"):
+		_tick_charms(delta)
+	_lock_step(delta)
+	_sharp_cd = maxf(0.0, _sharp_cd - delta)
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+		_fall_speed = minf(velocity.y, _fall_speed)
+	elif not _was_on_floor and _fall_speed < -3.0:
+		Sfx.play(&"land", clampf(_fall_speed * 0.4, -10.0, 0.0))
+		_shake = 0.1
+		_land_hurt(-_fall_speed)
+		_fall_speed = 0.0
+	_was_on_floor = is_on_floor()
+	if statuses.flag(&"cannot_act") or _guard_break_t > 0.0:
+		guarding = false
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_dodge_t = 0.0
+		move_and_slide()
+		_feel(delta, 0.0)
+		return
+	# stood still for a swallow, so the body does not slide about; a roll breaks it off
+	_rooted_t = maxf(0.0, _rooted_t - delta)
+	if _rooted_t > 0.0 and _dodge_t <= 0.0:
+		velocity.x = move_toward(velocity.x, 0.0, 40.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 40.0 * delta)
+		move_and_slide()
+		_update_focus()
+		_feel(delta, Vector2(velocity.x, velocity.z).length())
+		return
+	if Input.is_action_just_pressed(&"jump") and is_on_floor():
+		if breath >= 6.0:
+			velocity.y = 4.6
+			Sfx.play(&"jump")
+			_spend_breath(12.0)
+	if _dodge_t > 0.0:
+		# rolling: a fast, committed slide that eases out
+		_dodge_t -= delta
+		var k := clampf(_dodge_t / DODGE_TIME, 0.0, 1.0)
+		velocity.x = _dodge_dir.x * DODGE_SPEED * (0.35 + k * 0.65)
+		velocity.z = _dodge_dir.z * DODGE_SPEED * (0.35 + k * 0.65)
+		move_and_slide()
+		# throwing yourself at a broken rib or a bed of crystals has a price
+		if _sharp_cd <= 0.0 and _sharp_under():
+			_sharp_cd = 1.2
+			said.emit("You throw yourself onto something sharp!")
+			hurt(3.0, &"pierce", null)
+		_update_focus()
+		_feel(delta, DODGE_SPEED)
+		return
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if auto_explore and auto_explore.active:
+		if input.length() > 0.1 or (captured and Input.is_action_just_pressed(&"attack")):
+			auto_explore.stop("")
+		else:
+			auto_explore.step(delta)
+			move_and_slide()
+			_collect_nearby_gold()
+			_update_focus()
+			_feel(delta, Vector2(velocity.x, velocity.z).length())
+			return
+	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
+	var full := haul.carrying()     # both arms round a barrel
+	var sprinting := Input.is_action_pressed(&"sprint") and dir.length() > 0.1 and breath > 2.0 and not full
+	if sprinting:
+		_spend_breath(14.0 * delta)
+	var armor_def := Defs.item(armor_id)
+	var str_pen := Run.strength_penalty(armor_def)
+	var spd := walk_speed * (1.55 if sprinting else 1.0) \
+		* statuses.mod(&"speed") * float(armor_def.speed) * float(str_pen.speed_mult)
+	if full:
+		spd *= Haul.SPEED
+	if Run.has_boon(&"quickstep"):
+		spd *= 1.1
+	if xp_sys:
+		spd *= xp_sys.skill_mult(&"move_speed")
+	if has_charm(&"hotfeet") and world and world.sim.burning.has(world.map.cell_of(global_position)):
+		spd *= 1.4
+	var want_offhand := captured and not busy and not full and Input.is_action_pressed(&"off_hand")
+	if captured and not busy and not full and Input.is_action_just_pressed(&"off_hand"):
+		var oh_s := pack.get_uid(equipped.get(&"offhand", 0))
+		if oh_s != null and oh_s.def().get("cat") == &"wand":
+			_zap_wand(oh_s)
+		else:
+			parry_t = 0.22 * (1.5 if bool(assists.get("parry_bonus", false)) else 1.0)
+	guarding = want_offhand and breath > 0.5
+	if guarding:
+		spd *= 0.6
+	elif _breath_delay <= 0.0 and breath < max_breath:
+		var regen := 42.0 if dir.length() < 0.05 else 34.0
+		if xp_sys:
+			regen *= xp_sys.skill_mult(&"breath_regen")
+		breath = minf(max_breath, breath + regen * delta)
+		breath_changed.emit(breath, max_breath)
+	var accel := 14.0 if is_on_floor() else 3.0
+	velocity.x = move_toward(velocity.x, dir.x * spd, accel * spd * delta)
+	velocity.z = move_toward(velocity.z, dir.z * spd, accel * spd * delta)
+	move_and_slide()
+	if world.map.at(world.map.cell_of(global_position)) == DungeonMap.T.WATER:
+		velocity.x *= 0.92
+		velocity.z *= 0.92
+	_collect_nearby_gold()
+	_update_focus()
+	if haul.carrying():
+		# hands full: the only things to do are set it down or throw it
+		focus = haul.held
+		focus_text = "[E] Set down %s\nF to throw it" % Breakable.NAMES.get(haul.held.kind, "it")
+		_heavy_charging = false
+		_buffered_swing = 0.0
+		if not busy:
+			if Input.is_action_just_pressed(&"use") or (captured and Input.is_action_just_pressed(&"attack")):
+				haul.place()
+			elif Input.is_action_just_pressed(&"throw"):
+				haul.toss()
+		_feel(delta, Vector2(velocity.x, velocity.z).length())
+		return
+	if captured and not busy and Input.is_action_pressed(&"attack"):
+		if bool(assists.get("hold_repeat", false)):
+			if _swing_cd <= 0.0:
+				_attack()
+		else:
+			if Input.is_action_just_pressed(&"attack"):
+				_heavy_charging = true
+				_heavy_t = 0.0
+			elif _heavy_charging:
+				_heavy_t += delta
+				if _heavy_t >= 0.34 and _swing_cd <= 0.0:
+					_heavy_charging = false
+					_attack(&"heavy")
+	elif _heavy_charging:
+		_heavy_charging = false
+		if captured and not busy:
+			if _swing_cd <= 0.0:
+				_attack()
+			else:
+				_buffered_swing = 0.3
+	if _buffered_swing > 0.0 and _swing_cd <= 0.0:
+		_buffered_swing = 0.0
+		_attack()
+	if Input.is_action_just_pressed(&"kick") and _kick_cd <= 0.0 and captured and not busy:
+		_kick()
+	if Input.is_action_just_pressed(&"use") and not busy:
+		_use()
+	if Input.is_action_just_pressed(&"throw") and not busy:
+		_throw()
+	if Input.is_action_just_pressed(&"shout") and not busy:
+		shout()
+	_feel(delta, Vector2(velocity.x, velocity.z).length())
+	# torch-carrying through gas is a decision you get to regret
+	if off_hand and off_hand.name == "Torch":
+		var c: Vector2i = world.map.cell_of(global_position)
+		if world.sim.gas_at(c) > 0.25:
+			world.sim.ignite(c)
+
+
+# --- what is in front of you -------------------------------------------------------------------
+
+# --- Z-targeting ---------------------------------------------------------------------------------
+
+## A roll in the way you are moving (back if you are standing still). The first part cannot be hit.
+func _dodge() -> void:
+	if _dodge_cd > 0.0 or _dodge_t > 0.0 or hp <= 0.0 or not is_on_floor() or statuses.flag(&"cannot_act"):
+		return
+	if statuses.flag(&"burdened"):
+		said.emit("too much to roll with")
+		return
+	var cost := 22.0 * (0.6 if Run.has_boon(&"quickstep") else 1.0)
+	if xp_sys:
+		cost *= xp_sys.skill_mult(&"dodge_cost")
+	_spend_breath(cost)
+	haul.drop()
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if input.length() < 0.2:
+		input = Vector2(0, 1)
+	_dodge_dir = (transform.basis * Vector3(input.x, 0, input.y)).normalized()
+	_dodge_t = DODGE_TIME
+	_dodge_cd = 0.75
+	dodge_attack_t = DODGE_TIME + 0.45
+	Sfx.play(&"jump", -3.0, 1.3)
+
+
+func is_dodging() -> bool:
+	return _dodge_t > DODGE_TIME * 0.12
+
+
+## Something swung at you and you were not there.
+func dodged(_by: Node3D) -> void:
+	statuses.add(&"focused")
+	dodge_attack_t = 0.85
+	Sfx.play(&"ui_praise", -4.0, 1.4)
+	world.hitstop(0.10)
+	said.emit("SLIPPED IT: hit back!")
+
+
+func _lockable(c: Creature) -> bool:
+	if not is_instance_valid(c) or not c.alive():
+		return false
+	if not (c is Monster or c.hostile_to.has(&"player")):
+		return false
+	var to := c.global_position - global_position
+	to.y = 0.0
+	return to.length() < LOCK_RANGE and world.line_of_sight(world.map.cell_of(global_position), c.cell())
+
+
+## Locks on to whatever is nearest the middle of your view, or lets go.
+func toggle_lock() -> void:
+	if lock != null:
+		# letting go by hand: do not snatch it straight back
+		_lock_veto = lock
+		_lock_auto = false
+		_set_lock(null)
+		return
+	_lock_veto = null
+	_lock_auto = false
+	var fwd := -global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var best: Creature = null
+	var best_score := INF
+	for c: Creature in world.creatures:
+		if not _lockable(c):
+			continue
+		var to := _flat_to(c)
+		var facing := fwd.dot(to.normalized()) if to.length() > 0.05 else 1.0
+		var score := to.length() * 0.35 + (1.0 - facing) * 9.0
+		if score < best_score:
+			best_score = score
+			best = c
+	if best == null:
+		said.emit("nothing to lock on to")
+		return
+	_set_lock(best)
+
+
+## Hops the lock to the next enemy to the right (+1) or left (-1).
+func _switch_lock(dir: float) -> void:
+	var right := global_basis.x
+	right.y = 0.0
+	var best: Creature = null
+	var best_d := INF
+	for c: Creature in world.creatures:
+		if c == lock or not _lockable(c):
+			continue
+		var side := _flat_to(c).dot(right) - _flat_to(lock).dot(right)
+		if side * dir <= 0.0:
+			continue
+		if absf(side) < best_d:
+			best_d = absf(side)
+			best = c
+	if best:
+		_set_lock(best)
+
+
+func _set_lock(c: Creature) -> void:
+	if _lock_marker and is_instance_valid(_lock_marker):
+		_lock_marker.queue_free()
+	_lock_marker = null
+	lock = c
+	_lock_lost = 0.0
+	if c == null:
+		return
+	Sfx.play(&"ui_pick", -2.0, 1.4)
+	_lock_marker = Label3D.new()
+	_lock_marker.text = "V"
+	_lock_marker.font = GameTheme.TITLE
+	_lock_marker.font_size = 90
+	_lock_marker.pixel_size = 0.006
+	_lock_marker.outline_size = 20
+	_lock_marker.modulate = Color(1.0, 0.25, 0.18)
+	_lock_marker.outline_modulate = Color(0.1, 0.0, 0.0)
+	_lock_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_lock_marker.no_depth_test = true
+	_lock_marker.render_priority = 6
+	_lock_marker.position = Vector3(0, c.head_height + 0.6, 0)
+	c.add_child(_lock_marker)
+
+
+func _aim_at(c: Creature, yaw_rate: float, pitch_rate: float, delta: float) -> void:
+	var aim := c.global_position + Vector3.UP * c.head_height * 0.6
+	var to := aim - head.global_position
+	var flat := Vector2(to.x, to.z).length()
+	if flat > 0.05:
+		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, yaw_rate * delta))
+	if pitch_rate > 0.0:
+		head.rotation.x = lerpf(head.rotation.x, clampf(atan2(to.y, maxf(flat, 0.5)), -0.7, 0.7), minf(1.0, pitch_rate * delta))
+
+
+## Takes the nearest enemy that comes close, so a fight needs no button.
+func _auto_lock() -> void:
+	if _lock_veto != null and (not is_instance_valid(_lock_veto) or _flat_to(_lock_veto).length() > AUTO_LOCK_FAR):
+		_lock_veto = null
+	if auto_explore and auto_explore.active:
+		return
+	var best: Creature = null
+	var best_d := AUTO_LOCK_NEAR
+	for c: Creature in world.creatures:
+		if c == _lock_veto or not _lockable(c) or c.state == Creature.S.SLEEP or (c is Monster and (c as Monster).disguised):
+			continue
+		var d := _flat_to(c).length()
+		if d < best_d and absf(c.global_position.y - global_position.y) < 2.5:
+			best_d = d
+			best = c
+	if best:
+		_lock_auto = true
+		_set_lock(best)
+
+
+func _lock_step(delta: float) -> void:
+	if lock == null and hp > 0.0:
+		_auto_lock()
+	if lock != null:
+		if _lock_auto and is_instance_valid(lock) and _flat_to(lock).length() > AUTO_LOCK_FAR:
+			_set_lock(null)
+			return
+		if not is_instance_valid(lock) or not lock.alive():
+			# the kill: hop to the next one if the fight goes on, otherwise let go
+			var gone := lock
+			_set_lock(null)
+			var near: Creature = null
+			var near_d := 8.0
+			for c: Creature in world.creatures:
+				if c != gone and _lockable(c) and _flat_to(c).length() < near_d:
+					near_d = _flat_to(c).length()
+					near = c
+			if near and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				_set_lock(near)
+			return
+		if not _lockable(lock):
+			_lock_lost += delta
+			if _lock_lost > 1.5:
+				_set_lock(null)
+			return
+		_lock_lost = 0.0
+		# a lock you did not ask for leans on the view more gently
+		_aim_at(lock, 6.0 if _lock_auto else 9.0, 4.0 if _lock_auto else 7.0, delta)
+	elif _magnet > 0.0:
+		_magnet -= delta
+		if is_instance_valid(_magnet_on) and _magnet_on.alive():
+			_aim_at(_magnet_on, 14.0, 0.0, delta)
+
+
+func _flat_to(n: Node3D) -> Vector3:
+	var to := n.global_position - global_position
+	to.y = 0.0
+	return to
+
+
+## Chooses what a swing would hit and what E would do, every physics frame.
+func _update_focus() -> void:
+	var w := Items.weapon(weapon_id)
+	var fwd := -global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	target = null
+	var best := INF
+	for c: Creature in world.creatures:
+		if not c.alive() or c.get(&"disguised"):
+			continue
+		var to := _flat_to(c)
+		var d := to.length() - c.hit_radius
+		if d > float(w.reach):
+			continue
+		var facing: float = fwd.dot(to.normalized()) if to.length() > 0.05 else 1.0
+		if d < 0.5 or facing > float(w.cone):
+			# the closest, and a little pull towards the middle of the screen
+			var score := d - facing * 0.8
+			if score < best:
+				best = score
+				target = c
+	focus = null
+	focus_text = ""
+	var best_f := INF
+	for n: Node3D in get_tree().get_nodes_in_group(&"interact"):
+		if not n.visible:
+			continue
+		var to := _flat_to(n)
+		var d := to.length()
+		var reach: float = n.get(&"interact_reach") if n.get(&"interact_reach") != null else 3.0
+		if d > reach:
+			continue
+		var facing := fwd.dot(to.normalized()) if d > 0.05 else 1.0
+		if d > 1.3 and facing < 0.35:
+			continue
+		var score := d - facing * 1.5
+		if n is Breakable:
+			score += 0.8            # gear and levers win over lifting furniture
+		if score < best_f:
+			best_f = score
+			focus = n
+	if focus:
+		focus_text = focus.call(&"prompt", self)
+
+
+func _creature_dead_ends(c: Creature) -> bool:
+	return c.hp <= 0.0
+
+
+func _pick_hit_zone(c: Creature) -> StringName:
+	if c == null:
+		return &"body"
+	if head.rotation.x > 0.18:
+		return &"head"
+	if head.rotation.x < -0.22:
+		return &"legs"
+	return &"body"
+
+
+func _choose_attack_slot(forced: StringName) -> StringName:
+	if forced != &"":
+		return forced
+	if riposte_t > 0.0:
+		return &"riposte"
+	var look_c := target if target else lock
+	if look_c and is_instance_valid(look_c):
+		if look_c.state in [Creature.S.DOWN, Creature.S.STUNNED, Creature.S.SURRENDER]:
+			return &"finisher"
+		var fwd := -look_c.global_basis.z
+		fwd.y = 0.0
+		var from_p := (global_position - look_c.global_position)
+		from_p.y = 0.0
+		var behind := fwd.length() > 0.05 and from_p.length() > 0.05 and fwd.normalized().dot(from_p.normalized()) < -0.25
+		if (look_c.state == Creature.S.SLEEP or look_c.state == Creature.S.IDLE) and behind:
+			return &"backstab"
+	if not is_on_floor():
+		return &"jump"
+	if dodge_attack_t > 0.0:
+		return &"dodge"
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if Input.is_action_pressed(&"sprint") and input.length() > 0.2 and breath > 4.0:
+		return &"run"
+	if input.y > 0.4:
+		return &"back"
+	if absf(input.x) > 0.45 and absf(input.y) < 0.4:
+		return &"strafe"
+	_combo = (_combo + 1) % 3 if _combo_t > 0.0 else 0
+	return [&"light_1", &"light_2", &"light_3"][_combo]
+
+
+func _attack(forced_slot: StringName = &"") -> void:
+	var w_stack := pack.get_uid(equipped.get(&"weapon", 0))
+	var w := Items.weapon(weapon_id)
+	var pen := Run.strength_penalty(w)
+	var slot_name := _choose_attack_slot(forced_slot)
+	last_slot = slot_name
+	var sl := WeaponsData.slot_for(weapon_id, slot_name)
+	_swing_step = 2 if slot_name in [&"light_3", &"heavy", &"jump", &"finisher"] else (1 if slot_name in [&"light_2", &"strafe"] else 0)
+	var is_combo_end := slot_name in [&"light_3", &"heavy", &"finisher", &"riposte"]
+	var cd_base := float(w.cd) * float(sl.get("time", 1.0)) * float(pen.swing_mult)
+	if xp_sys:
+		cd_base /= maxf(0.5, xp_sys.skill_mult(&"swing_speed"))
+	_combo_t = cd_base + 0.55
+	_swing_cd = cd_base / statuses.mod(&"attack_speed")
+	_swing_len = minf(_swing_cd * 0.9, 0.55)
+	_swing_t = _swing_len
+	_swing_no += 1
+	_spend_breath(float(sl.get("breath", 0.0)))
+	riposte_t = 0.0
+	dodge_attack_t = 0.0
+	var reach := float(w.reach) * float(sl.get("reach", 1.0))
+	if xp_sys:
+		reach += xp_sys.skill_mod(&"melee_reach")
+	var cone := float(sl.get("cone_override", float(w.cone) + float(sl.get("cone_delta", 0.0))))
+	var do_sweep := bool(sl.get("sweep", w.sweep))
+	var fwd := -global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var hit_any := false
+	var crit_hit := false
+	var victims: Array[Creature] = []
+	for c: Creature in world.creatures:
+		if not c.alive():
+			continue
+		var to := _flat_to(c)
+		var d := to.length() - c.hit_radius
+		if d > reach:
+			continue
+		var facing: float = fwd.dot(to.normalized()) if to.length() > 0.05 else 1.0
+		if d < 0.5 or facing > cone:
+			victims.append(c)
+	if not do_sweep and victims.size() > 1:
+		var keep: Array[Creature] = []
+		if target and victims.has(target):
+			keep.append(target)
+		else:
+			keep.append(victims[0])
+		if weapon_id == &"spear":
+			for c in victims:
+				if c != keep[0] and keep.size() < 2:
+					keep.append(c)
+		victims = keep
+	if not victims.is_empty():
+		_magnet = 0.25
+		_magnet_on = lock if (lock != null and victims.has(lock)) else victims[0]
+	var focused := statuses.has(&"focused")
+	var enchant_bonus := float(w_stack.enchant) * 1.2 if w_stack else 0.0
+	var sl_kind: StringName = sl.get("kind", &"blunt")
+	for c in victims:
+		var zone := _pick_hit_zone(c)
+		hit_zone = zone
+		var dmg := (float(w.dmg) + enchant_bonus) * randf_range(0.9, 1.15) * statuses.mod(&"dmg_out") * float(pen.dmg_mult) * float(sl.get("dmg", 1.0))
+		if xp_sys:
+			dmg *= xp_sys.skill_mult(&"melee_dmg")
+		if has_charm(&"combustion") and statuses.has(&"burning"):
+			dmg *= (1.3 + 0.1 * float(charm_power(&"combustion")))
+		if has_charm(&"hunger") and hp < max_hp * 0.5:
+			dmg *= 1.4
+		if c.state == Creature.S.SLEEP and slot_name != &"backstab":
+			dmg *= 3.0 if weapon_id == &"dagger" else 2.0
+		var push_vec := fwd * float(w.knock) * float(sl.get("knock", 1.0))
+		var poise_dmg := float(w.dmg) * 1.15 * float(sl.get("poise", 1.0)) * float(pen.poise_mult)
+		if xp_sys:
+			poise_dmg *= xp_sys.skill_mult(&"poise_dmg")
+			if slot_name == &"heavy":
+				dmg *= 1.0 + xp_sys.skill_mod(&"heavy_dmg")
+				poise_dmg *= 1.0 + xp_sys.skill_mod(&"poise_out")
+				if xp_sys.has_flag(&"crush_heavy"):
+					push_vec = push_vec * 1.45 + Vector3.UP * 2.2
+			elif slot_name == &"riposte":
+				dmg *= 1.0 + xp_sys.skill_mod(&"riposte_dmg")
+			elif slot_name == &"backstab":
+				dmg *= 1.0 + xp_sys.skill_mod(&"backstab_mult")
+			if c.statuses.has(&"burning"):
+				dmg *= xp_sys.skill_mult(&"burning_dmg_taken")
+		var is_crit := slot_name in [&"riposte", &"finisher", &"backstab", &"heavy"] or zone == &"head" or c.state == Creature.S.SLEEP
+		var props: Array = []
+		if slot_name in [&"heavy", &"riposte", &"finisher"]:
+			props.append(slot_name)
+		c.take_hit(dmg, self, push_vec, sl_kind, poise_dmg, zone, props)
+		if c.alive() and slot_name in [&"heavy", &"finisher"] and xp_sys and xp_sys.has_flag(&"spark_heavy"):
+			c.set_burning(true)
+		if not c.alive() or is_crit:
+			crit_hit = true
+		if focused and c.alive() and c.state not in [Creature.S.FLYING, Creature.S.DOWN]:
+			c.stagger(0.8)
+		_on_weapon_hit_effects(w_stack, c, slot_name)
+		hit_landed.emit(c.global_position + Vector3.UP * c.head_height * 0.8, dmg, c)
+		hit_any = true
+	var broke_any := false
+	for b: Breakable in get_tree().get_nodes_in_group(&"breakables"):
+		var to := _flat_to(b)
+		var d := to.length() - b.size.x * 0.5
+		if d > reach - 0.2:
+			continue
+		var facing := fwd.dot(to.normalized()) if to.length() > 0.05 else 1.0
+		if d < 0.5 or facing > maxf(cone, 0.35):
+			b.take_hit(float(w.dmg) * float(w.smash) * float(sl.get("smash", 1.0)), self, fwd * float(w.knock))
+			broke_any = true
+			if not do_sweep:
+				break
+	if hit_any or broke_any:
+		_shake = maxf(_shake, 0.28 + float(w.knock) * 0.025 + (0.48 if crit_hit else (0.38 if is_combo_end else 0.0)))
+		kick_fov(3.0 + (6.5 if crit_hit else (4.0 if is_combo_end else 0.0)))
+		Sfx.at(&"punch", global_position + fwd, 2.0 if crit_hit else 0.0, 0.72 if crit_hit else (0.8 + float(w.cd) * 0.3))
+		world.noise(global_position, 14.0 if (w_stack and w_stack.runic == &"noisy") else 9.0)
+		var freeze_t := 0.065 + float(w.dmg) * 0.009 + (0.14 if crit_hit else (0.09 if is_combo_end else 0.0))
+		world.hitstop(freeze_t)
+		if victims.size() > 0:
+			statuses.event(&"attack_landed")
+			var to_t := _flat_to(victims[0])
+			var lunge := clampf(float(sl.get("lunge", 0.35)), -0.3, 0.9)
+			if lunge < 0.0:
+				move_and_collide(-fwd * absf(lunge))
+			else:
+				var step := clampf(to_t.length() - victims[0].hit_radius - 1.1, 0.0, lunge)
+				move_and_collide(to_t.normalized() * step)
+	else:
+		Sfx.play(&"jump", -6.0, 0.7 + float(w.cd) * 0.2)
+
+
+func _on_weapon_hit_effects(w_stack: ItemStack, c: Creature, slot_name: StringName = &"") -> void:
+	if _coated_hits > 0 and not _coated_effects.is_empty():
+		_coated_hits -= 1
+		Effects.apply(_coated_effects, EffectCtx.make(world, self, c, c.global_position))
+	if w_stack and w_stack.runic != &"" and Defs.weapon_runics.has(w_stack.runic):
+		var rdef: Dictionary = Defs.weapon_runics[w_stack.runic]
+		if randf() < float(rdef.get("chance", 0.0)):
+			w_stack.runic_known = true
+			w_stack.known = true
+			Effects.apply(rdef.get("effects", []), EffectCtx.make(world, self, c, c.global_position))
+	if has_charm(&"reaction") and randf() < 0.05 * float(charm_power(&"reaction")) and world:
+		Effects.apply([{"do": &"explode", "power": 3.5}], EffectCtx.make(world, self, null, c.global_position))
+	if has_charm(&"thieving") and randf() < 0.1 * float(charm_power(&"thieving")) and c is Monster:
+		var loot_id: StringName = (c as Monster)._def.get("drop", &"brew")
+		if loot_id != &"" and Defs.items.has(loot_id) and not pack.full():
+			add_item(loot_id, 1)
+			said.emit("Stole " + Defs.item(loot_id).name)
+	if not c.alive():
+		if has_charm(&"vampirism"):
+			heal(2.0 * float(charm_power(&"vampirism")))
+		if has_charm(&"immolation") and randf() < 0.2 * float(charm_power(&"immolation")):
+			Effects.apply([{"do": &"ignite", "radius": 2.0}, {"do": &"explode", "power": 3.0}], EffectCtx.make(world, self, null, c.global_position))
+		if xp_sys:
+			if xp_sys.has_flag(&"pyre_burst") and c.statuses.has(&"burning") and world:
+				Effects.apply([{"do": &"explode", "power": 3.5}, {"do": &"ignite", "radius": 2.2}], EffectCtx.make(world, self, null, c.global_position))
+			if slot_name == &"backstab" and xp_sys.has_flag(&"smoke_on_backstab") and world:
+				Effects.apply([{"do": &"gas", "type": &"smoke", "radius": 3.0, "amount": 1.6}], EffectCtx.make(world, self, null, c.global_position))
+			if xp_sys.has_flag(&"kill_recharge"):
+				for s: ItemStack in pack.items:
+					if Defs.item(s.id).get("cat") == &"wand":
+						var max_c := int(Defs.item(s.id).get("charges", 4)) + int(xp_sys.skill_mod(&"wand_charges"))
+						if s.charges < max_c:
+							s.charges += 1
+							break
+
+
+func _kick() -> void:
+	_kick_cd = 0.7
+	_kick_t = 0.35
+	_leg.visible = not third_person
+	_combat_t = 3.0
+	if _body_model:
+		_body_model.swing(&"kick", 0.16, 0.45)
+	var hit := false
+	var fwd := -global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	for c: Creature in world.creatures:
+		if not c.alive():
+			continue
+		var to := _flat_to(c)
+		var d := to.length() - c.hit_radius
+		if d > 2.3 or (d > 0.5 and fwd.dot(to.normalized()) < 0.4):
+			continue
+		var push := fwd * kick_power + Vector3.UP * kick_power * 0.45
+		if c is Monster and (c as Monster).kind == &"ogre":
+			push *= 0.25   # ogres barely move. You, however...
+			velocity += global_basis.z * 8.0 + Vector3.UP * 3.0
+			said.emit("ow ow ow")
+		c.take_hit(1.0, self, push)
+		world.witness(&"kicked", c)
+		hit = true
+	for b: Breakable in get_tree().get_nodes_in_group(&"breakables"):
+		var to := _flat_to(b)
+		var d := to.length() - b.size.x * 0.5
+		if d < 2.1 and (d < 0.5 or fwd.dot(to.normalized()) > 0.4):
+			b.take_hit(kick_power * 0.3, self, fwd * 6.0)
+			hit = true
+	for p: Pickup in get_tree().get_nodes_in_group(&"pickups"):
+		if not p.flying and p.global_position.distance_to(global_position) < 1.8:
+			p.throw_from(p.global_position + Vector3.UP * 0.3, fwd * 9.0 + Vector3.UP * 4.0, self)
+			hit = true
+	if hit:
+		_shake = maxf(_shake, 0.42)
+		kick_fov(4.5)
+		world.hitstop(0.09)
+		world.noise(global_position, 10.0)
+		Sfx.at(&"slam", global_position + fwd, -3.0)
+	else:
+		Sfx.play(&"jump", -6.0, 0.6)
+
+
+func _collect_nearby_gold() -> void:
+	if hp <= 0.0:
+		return
+	for p: Pickup in get_tree().get_nodes_in_group(&"pickups"):
+		if is_instance_valid(p) and not p.flying and p.kind == &"gold":
+			var d := Vector2(p.global_position.x - global_position.x, p.global_position.z - global_position.z).length()
+			if d < 1.9 and absf(p.global_position.y - global_position.y) < 1.6:
+				gold += p.purse
+				said.emit("+%d gold" % p.purse)
+				Sfx.play(&"ui_pick")
+				p.remove_from_group(&"pickups")
+				p.queue_free()
+
+
+func _use() -> void:
+	# whatever the prompt says first: gear, stairs, a lever, a prisoner
+	if focus and is_instance_valid(focus) and not focus is Breakable:
+		focus.call(&"interact", self)
+		return
+	# pick up the nearest thing in front: a loose chicken, a dropped torch, gold
+	var best: Node3D = null
+	var best_d := 2.2
+	for p: Pickup in get_tree().get_nodes_in_group(&"pickups"):
+		var d := p.global_position.distance_to(global_position)
+		if d < best_d and not p.flying and not p.heavy():
+			best = p
+			best_d = d
+	for c: Creature in world.creatures:
+		if c is Chicken and c.alive() and c.global_position.distance_to(global_position) < best_d:
+			best = c
+			best_d = c.global_position.distance_to(global_position)
+	if best is Pickup:
+		var p := best as Pickup
+		var item := p.item
+		if p.kind == &"gold":
+			gold += p.purse
+			said.emit("+%d gold" % p.purse)
+			Sfx.play(&"ui_pick")
+			p.queue_free()
+			return
+		if p.has_meta(&"stack"):
+			p.interact(self)
+			return
+		p.remove_child(item)
+		p.queue_free()
+		hold(item)
+		return
+	if best is Chicken:
+		var ch := best as Chicken
+		world.remove_creature(ch)
+		var model := Props.chicken()
+		hold(model)
+		world.witness(&"chicken", self)
+		return
+	# nothing loose: lift the barrel or crate you are looking at
+	if focus is Breakable and is_instance_valid(focus):
+		focus.call(&"interact", self)
+
+
+## One key per item for now: drink it if it can be drunk, otherwise throw it. (The radial
+## menu will offer every use: docs/plan/02.)
+func use_item(id: StringName) -> void:
+	if pack.count(id) <= 0:
+		said.emit("none left")
+		return
+	if &"drink" in Defs.item(id).uses:
+		drink(id)
+	else:
+		throw_item(id)
+
+
+func drink(id: StringName) -> void:
+	var s := pack.find(id)
+	if s:
+		_drink_stack(s)
+
+
+func _drink_stack(s: ItemStack) -> void:
+	var def := s.def()
+	if s.id == &"brew":
+		var sick := statuses.active.keys().any(func(st: StringName) -> bool: return not Defs.statuses[st].good)
+		if hp >= max_hp - 0.5 and not sick:
+			said.emit("already healthy")
+			return
+	pack.take(s.uid)
+	var ctx := EffectCtx.make(world, self, self, global_position)
+	ctx.item = def
+	var before := hp
+	Effects.apply(def.on_drink, ctx)
+	Run.identify(def.id)
+	_body_act(&"drink", 1.0, 3.0, 0.8)
+	_rooted_t = 0.75
+	Sfx.play(&"perk")
+	said.emit("+%d health" % roundi(hp - before) if hp > before else Run.display_name(s))
+	Bus.item_used.emit(def.id, &"drink", self)
+
+
+func throw_item(id: StringName) -> void:
+	var s := pack.find(id)
+	if s:
+		throw_stack(s)
+
+
+func throw_stack(s: ItemStack) -> void:
+	var thrown := ItemStack.make(s.id, 1)
+	thrown.known = s.known
+	thrown.enchant = s.enchant
+	thrown.runic = s.runic
+	thrown.runic_known = s.runic_known
+	thrown.affix = s.affix
+	thrown.charges = s.charges
+	pack.take(s.uid, 1)
+	if thrown.uid in equipped.values():
+		var slot: Variant = equipped.find_key(s.uid)
+		if slot != null and s.count <= 0:
+			equipped.erase(slot)
+			if slot == &"weapon":
+				_show_weapon()
+	var cat := StringName(thrown.def().get("cat", &"consumable"))
+	var model := Items.model_for(&"consumable" if cat not in [&"weapon", &"armour"] else cat, thrown.id)
+	var p := Pickup.wrap(world, model)
+	p.item_id = thrown.id
+	p.set_meta(&"stack", thrown)
+	world.add_child(p)
+	var mult := 1.3 if Run.has_boon(&"quickhands") else 1.0
+	_hurl(p, eye() - cam.global_basis.z * 0.6, 14.0 * mult, 3.5)
+	_body_threw()
+	if has_charm(&"impact") and randf() < 0.15 * float(charm_power(&"impact")):
+		Effects.apply([{"do": &"explode", "power": 3.5}], EffectCtx.make(world, self, null, global_position - cam.global_basis.z * 5.0))
+	Sfx.play(&"jump", -4.0, 0.9)
+
+
+func _throw() -> void:
+	if off_hand == null:
+		return
+	var item := off_hand
+	off_hand = null
+	if item.name == "Chicken":
+		item.queue_free()
+		var ch := Chicken.new()
+		ch.setup_chicken(world, eye() - cam.global_basis.z * 0.8, null)
+		world.add_creature(ch)
+		ch.launch(-cam.global_basis.z * 9.0 + Vector3.UP * 3.0)
+		return
+	_layer(item, 1)
+	for l: OmniLight3D in item.find_children("*", "OmniLight3D", true, false):
+		l.light_cull_mask = 0xFFFFF
+		l.position = Vector3(0, 0.8, 0)
+	var p := Pickup.wrap(world, item)
+	world.add_child(p)
+	_hurl(p, eye() - cam.global_basis.z * 0.6 + cam.global_basis.x * -0.2, 13.0, 2.5)
+	_body_threw()
+
+
+## Who a throw is meant for: the lock, else whoever is nearest where you look, else anyone close.
+func _throw_target() -> Creature:
+	if lock != null and _lockable(lock):
+		return lock
+	var fwd := -cam.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var best: Creature = null
+	var best_score := INF
+	for c: Creature in world.creatures:
+		if not _lockable(c) or (c is Monster and (c as Monster).disguised):
+			continue
+		var to := _flat_to(c)
+		var facing := fwd.dot(to.normalized()) if to.length() > 0.05 else 1.0
+		if facing < 0.4 and to.length() > 6.0:
+			continue
+		var score := to.length() * 0.3 + (1.0 - facing) * 8.0
+		if score < best_score:
+			best_score = score
+			best = c
+	return best
+
+
+## Lets fly: at the target if there is one, straight ahead if not.
+func _hurl(p: Pickup, from: Vector3, speed: float, loft: float) -> void:
+	var at := _throw_target()
+	var v := -cam.global_basis.z * speed + Vector3.UP * loft
+	if at:
+		var diff := at.global_position + Vector3.UP * at.head_height * 0.6 - from
+		var t := clampf(Vector2(diff.x, diff.z).length() / (speed * 1.15), 0.08, 1.2)
+		v = diff / t + Vector3.UP * (0.5 * Pickup.GRAVITY * t)
+	p.throw_from(from, v, self)
+	p.seek = at
+
+
+func _body_threw() -> void:
+	_combat_t = 3.0
+	if _body_model:
+		_body_model.swing(&"throw", 0.14, 0.5)
+
+
+# --- being hurt ----------------------------------------------------------------------------------
+
+func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind := &"blunt") -> void:
+	if xp_sys:
+		if kind == &"fire":
+			amount *= maxf(0.15, xp_sys.skill_mult(&"fire_in"))
+		elif kind == &"burning" and xp_sys.has_flag(&"burn_immune"):
+			return
+	if hp <= 0.0:
+		return
+	if _dodge_t > DODGE_TIME * 0.12 and from != null:
+		return
+	if xp_sys and randf() < xp_sys.skill_mod(&"evade"):
+		said.emit("EVADED!")
+		return
+	amount = statuses.filter_damage(amount, kind)
+	if amount <= 0.0:
+		velocity += push
+		return
+	# Parry and Guard (F3, F4): red tells pierce guard
+	var red_tell := from is Creature and (from as Creature).tell_kind == &"red"
+	if guarding and from != null and not red_tell:
+		var fwd := -global_basis.z
+		fwd.y = 0.0
+		var to_from := from.global_position - global_position
+		to_from.y = 0.0
+		if fwd.length() > 0.05 and to_from.length() > 0.05 and fwd.normalized().dot(to_from.normalized()) > 0.15:
+			if parry_t > 0.0 and from is Creature and (from as Creature).can_parry():
+				var attacker := from as Creature
+				attacker.take_hit(0.0, self, -to_from.normalized() * 3.5, &"blunt", attacker.poise_max + 10.0)
+				riposte_t = 1.2 + (xp_sys.skill_mod(&"riposte_window") if xp_sys else 0.0)
+				riposte_target = attacker
+				if xp_sys and xp_sys.has_flag(&"parry_refill"):
+					breath = minf(max_breath, breath + max_breath * 0.45)
+					breath_changed.emit(breath, max_breath)
+				_shake = maxf(_shake, 0.5)
+				kick_fov(6.0)
+				Sfx.play(&"ui_pick", 2.0, 1.4)
+				world.hitstop(0.22)
+				said.emit("PARRY! Strike back!")
+				return
+			var guard_mult := float(Defs.item(shield_id).get("guard", 0.55)) if shield_id != &"" else 0.55
+			if xp_sys:
+				guard_mult = minf(0.95, guard_mult + xp_sys.skill_mod(&"guard_block"))
+			var block_cost := amount * 3.0 * (xp_sys.skill_mult(&"guard_breath") if xp_sys else 1.0)
+			_spend_breath(block_cost)
+			if breath <= 0.0:
+				guarding = false
+				_guard_break_t = 0.65
+				world.hitstop(0.22)
+				said.emit("GUARD BROKEN!")
+				Sfx.play(&"bump", 2.0, 0.7)
+			else:
+				amount *= (1.0 - guard_mult)
+				push *= 0.25
+				Sfx.play(&"crate", 0.0, 1.35)
+				velocity += push
+				if amount < 0.25:
+					return
+	if from != null:
+		var a_stack := pack.get_uid(equipped.get(&"armour", 0))
+		var adef := Defs.item(armor_id)
+		var apen := Run.strength_penalty(adef)
+		var def_val := float(adef.def) + (float(a_stack.enchant) * 0.5 if a_stack else 0.0) + float(apen.def_delta)
+		if xp_sys:
+			def_val += xp_sys.skill_mod(&"armour_bonus")
+		if shield_id != &"":
+			def_val += float(Defs.item(shield_id).get("def", 0.0))
+		amount = maxf(0.5, amount - maxf(0.0, def_val))
+		if a_stack and a_stack.runic != &"" and Defs.armour_runics.has(a_stack.runic):
+			var rdef: Dictionary = Defs.armour_runics[a_stack.runic]
+			if randf() < float(rdef.get("chance", 0.0)):
+				a_stack.runic_known = true
+				a_stack.known = true
+				Effects.apply(rdef.get("effects", []), EffectCtx.make(world, self, from, global_position))
+	hp -= amount
+	if amount >= 4.0:
+		haul.drop()
+	Bus.player_hit.emit(from, amount, kind)
+	_shake = maxf(_shake, clampf(0.35 + amount * 0.04, 0.35, 0.95))
+	_hurt_flash = 0.38
+	kick_fov(-3.5)
+	if amount >= 4.0 and world:
+		world.hitstop(0.14)
+	velocity += push
+	Babble.voice(voice_kind, "oof", global_position + Vector3.UP, voice_pitch)
+	Sfx.play(&"bump", 2.0)
+	hp_changed.emit(hp, max_hp)
+	if hp <= 0.0:
+		_die(from, kind)
+
+
+## Damage with no blow behind it (burning, poison, steam): armour does not help.
+func hurt(amount: float, kind: StringName, source: Node3D = null) -> void:
+	if hp <= 0.0:
+		return
+	if xp_sys:
+		if kind == &"burning" and xp_sys.has_flag(&"burn_immune"):
+			return
+		if kind == &"fire":
+			amount *= maxf(0.15, xp_sys.skill_mult(&"fire_in"))
+	amount = statuses.filter_damage(amount, kind)
+	if amount <= 0.0 or Lab.guarded():
+		return
+	if kind == &"poison":
+		if hp <= 1.0:
+			return
+		hp = maxf(1.0, hp - amount)
+		_hurt_flash = maxf(_hurt_flash, 0.08)
+		hp_changed.emit(hp, max_hp)
+		return
+	if Lab.guarded():
+		amount = 0.0
+	hp -= amount
+	_hurt_flash = maxf(_hurt_flash, 0.18)
+	if amount >= 1.5:
+		_shake = maxf(_shake, clampf(amount * 0.08, 0.16, 0.5))
+		_combat_t = 3.0
+		if _swing_t <= 0.0:
+			_body_act(&"hit", 0.3, 2.4, 0.1)
+	hp_changed.emit(hp, max_hp)
+	if hp <= 0.0:
+		_die(source, kind)
+
+
+func heal(amount: float) -> void:
+	if hp <= 0.0 or hp >= max_hp:
+		return
+	hp = minf(max_hp, hp + amount)
+	hp_changed.emit(hp, max_hp)
+
+
+func shove(v: Vector3) -> void:
+	velocity += v
+
+
+func status_started(id: StringName) -> void:
+	if id == &"burning":
+		if xp_sys and xp_sys.has_flag(&"burn_immune"):
+			statuses.remove(&"burning")
+			return
+		said.emit("YOU ARE ON FIRE!")
+
+
+func _die(by: Node3D, kind: StringName) -> void:
+	hp = 0.0
+	# what the clone was wearing, for the record
+	Run.weapon_id = weapon_id
+	Run.armor_id = armor_id
+	if by is Creature and is_instance_valid(by):
+		Run.cause = (by as Creature).display_name
+		Nemesis.record_killer(by, Run.depth, weapon_id)
+		if (by as Creature).has_meta(&"nemesis_id"):
+			if LoreData.unlock_fragment(&"fr_dth_03"):
+				Bus.lore_found.emit(&"fr_dth_03")
+	else:
+		Run.cause = {&"fire": "fire", &"poison": "poison", &"shock": "lightning", &"blunt": "an explosion"}.get(kind, "something")
+	if kind == &"fire" and LoreData.unlock_fragment(&"fr_dth_01"):
+		Bus.lore_found.emit(&"fr_dth_01")
+	if Run.depth >= 3 and LoreData.unlock_fragment(&"fr_dth_02"):
+		Bus.lore_found.emit(&"fr_dth_02")
+	var bones_list: Array = Profile.data.get("bones", [])
+	bones_list.append({
+		"depth": Run.depth, "gold": gold,
+		"weapon": String(weapon_id), "armor": String(armor_id),
+		"cause": Run.cause,
+	})
+	while bones_list.size() > 5:
+		bones_list.pop_front()
+	Profile.data["bones"] = bones_list
+	var clones_list: Array = Profile.data.get("clones", [])
+	clones_list.append({"depth": Run.depth, "cause": Run.cause, "kills": Run.kills})
+	if clones_list.size() > 25:
+		clones_list.pop_front()
+	Profile.data["clones"] = clones_list
+	Profile.data["sunshards"] = int(Profile.data.get("sunshards", 0)) + maxi(1, Run.depth / 2)
+	Profile.save()
+	statuses.clear()
+	for spell: SpellCircle in [pack_spell, wheel_spell, skill_spell]:
+		if spell:
+			spell.close()
+	died.emit()
+	Bus.player_died.emit(by, kind, Run.cause)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var tw := create_tween()
+	if third_person and _body_model:
+		# watch the body fall: the camera rises and looks down on it
+		_body_act(&"death", 99.0, 1.2)
+		tw.tween_property(cam, ^"position", cam.position + Vector3(-0.6, 1.1, 0.2), 1.6).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(cam, ^"rotation:x", cam.rotation.x - 0.42, 1.6).set_trans(Tween.TRANS_SINE)
+	else:
+		tw.tween_property(head, ^"position:y", 0.3, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(head, ^"rotation:z", 1.2, 0.6)
+
+
+func hurt_flash() -> float:
+	return _hurt_flash
+
+
+func kick_fov(amount: float) -> void:
+	_fov_kick = clampf(maxf(_fov_kick, amount), 0.0, 12.0)
+
+
+func swing_progress() -> float:
+	return 0.0 if _swing_t <= 0.0 else 1.0 - _swing_t / _swing_len
+
+
+## Head bob, weapon sway, swing and kick motion, screen shake.
+func _feel(delta: float, spd: float) -> void:
+	_hurt_flash = maxf(0.0, _hurt_flash - delta)
+	if is_on_floor() and spd > 0.5:
+		_bob += delta * spd * 2.2
+		var step_i := int(_bob / PI)
+		if step_i != _last_step:
+			_last_step = step_i
+			Sfx.play(&"step", -4.0 + minf(spd, 7.0) * 0.4)
+	var bob_y := sin(_bob * 2.0) * 0.035 * minf(spd / 4.0, 1.5)
+	var bob_x := cos(_bob) * 0.03 * minf(spd / 4.0, 1.5)
+	var real_dt := delta / maxf(Engine.time_scale, 0.01)
+	cam.position = Vector3(bob_x, bob_y, 0)
+	cam.rotation.x = 0.0
+	_shake = maxf(0.0, _shake - real_dt * 1.8)
+	if _shake > 0.0:
+		var trauma := minf(_shake, 1.0)
+		var amp := trauma * trauma
+		cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * amp * 0.24
+		cam.rotation.x = randf_range(-1, 1) * amp * 0.055
+		if _dodge_t <= 0.0:
+			cam.rotation.z = randf_range(-1, 1) * amp * 0.075
+	_third_person_view(real_dt, spd)
+	_fov_kick = move_toward(_fov_kick, 0.0, real_dt * 28.0)
+	cam.fov = 80.0 + _fov_kick - zoom
+	# swing: the right hand sweeps across
+	_swing_t = maxf(0.0, _swing_t - delta)
+	var s := swing_progress()
+	var arc := sin(s * PI)
+	match _swing_step:
+		1:    # back-hand sweep, the other way
+			_right.position = Vector3(0.44 - arc * 0.1, -0.44 + arc * 0.2 + bob_y * 0.5, -0.5 - arc * 0.25)
+			_right.rotation = Vector3(-arc * 0.6, -arc * 0.9, -arc * 1.1)
+		2:    # overhead chop: up, then all the way down
+			var chop := sin(s * PI)
+			_right.position = Vector3(0.3 - chop * 0.1, -0.44 + chop * 0.35 * (1.0 - s), -0.5 - chop * 0.3)
+			_right.rotation = Vector3((0.9 - 2.9 * s) * sqrt(chop), 0.0, 0.2 * chop)
+		_:
+			_right.position = Vector3(0.44 - arc * 0.45, -0.44 + arc * 0.16 + bob_y * 0.5, -0.5 - arc * 0.15)
+			_right.rotation = Vector3(-arc * 1.1, arc * 0.6, arc * 0.9)
+	# rolling dips the view and tips it into the roll
+	if _dodge_t > 0.0:
+		var rk := sin(clampf(1.0 - _dodge_t / DODGE_TIME, 0.0, 1.0) * PI)
+		cam.position.y -= rk * 0.4
+		var side := _dodge_dir.dot(global_basis.x)
+		cam.rotation.z = lerpf(cam.rotation.z, -side * rk * 0.2, 0.5)
+	else:
+		cam.rotation.z = lerpf(cam.rotation.z, 0.0, 0.2)
+	# kick: the boot shoots forward from below
+	_kick_t = maxf(0.0, _kick_t - delta)
+	if _kick_t > 0.0:
+		var k := sin((1.0 - _kick_t / 0.35) * PI)
+		_leg.position = Vector3(0.1, -0.9 + k * 0.45, -0.3 - k * 0.55)
+	else:
+		_leg.visible = false
+	var oh_y := 0.18 if guarding else 0.0
+	var oh_z := -0.08 if guarding else 0.0
+	_left_anchor.position = Vector3(-0.44 + bob_x * 0.5 + (0.14 if guarding else 0.0), -0.46 + bob_y * 0.7 + oh_y, -0.52 + oh_z)
+	_left_anchor.rotation = Vector3(0.45 if guarding else 0.0, 0.0, -0.35 if guarding else 0.0)

@@ -1,0 +1,255 @@
+class_name AutoExplore
+extends Node
+## Safe frontier auto-exploration (docs/plan/09-auto-explore.md).
+## X, G, the Explore button, or the wheel's Explore action runs to the nearest unexplored cell,
+## with the whole game sped up. Stops when a hostile monster or an item is in sight, on being
+## hurt, or when a menu opens.
+
+var player: Player
+const SPEED := 4.0         ## how fast the world goes while exploring
+const RUN := 1.55          ## and you run, as when sprinting
+
+var active := false
+var _hp_was := 0.0
+var going_to_stairs := false
+var reason := ""
+var _path := PackedVector2Array()
+var _path_i := 0
+var _repath := 0.0
+var _noted_items := {}
+
+
+func _init(p: Player = null) -> void:
+	player = p
+
+
+func toggle() -> void:
+	if active:
+		stop("paused")
+	else:
+		start()
+
+
+func start() -> void:
+	if player == null or player.hp <= 0.0 or player.world == null:
+		return
+	var stop_why := _danger_check()
+	if stop_why != "":
+		player.said.emit(stop_why)
+		return
+	active = true
+	going_to_stairs = false
+	reason = ""
+	_path = PackedVector2Array()
+	_path_i = 0
+	_repath = 0.0
+	if not _plan_frontier():
+		if _at_stairs():
+			stop("floor explored — at the stairs")
+			return
+		if _plan_stairs():
+			going_to_stairs = true
+			_repath = 0.6
+			player.said.emit("nowhere left — heading to stairs")
+		else:
+			stop("floor explored — no path to stairs")
+			return
+	_hp_was = player.hp
+	Clock.want(&"explore", SPEED, 0.15)
+
+
+func stop(why := "") -> void:
+	Clock.clear(&"explore", 0.05)
+	if not active:
+		going_to_stairs = false
+		return
+	active = false
+	going_to_stairs = false
+	reason = why
+	for a: StringName in [&"move_forward", &"move_left", &"move_right", &"move_back"]:
+		Input.action_release(a)
+	if why != "" and player:
+		player.said.emit(why)
+
+
+func _exit_tree() -> void:
+	Clock.clear(&"explore", 0.0)
+
+
+func step(delta: float) -> void:
+	if not active or player == null or player.world == null:
+		return
+	if SpellCircle.any_open():
+		stop("")
+		return
+	if player.hp < _hp_was - 0.01:
+		stop("hurt")
+		return
+	_hp_was = player.hp
+	var danger := _danger_check()
+	if danger != "":
+		stop(danger)
+		return
+	if going_to_stairs and _at_stairs():
+		stop("at the stairs")
+		return
+	_repath -= delta
+	if _path_i >= _path.size() or _repath <= 0.0:
+		_repath = 0.6
+		if going_to_stairs:
+			if not _plan_stairs():
+				stop("at the stairs" if _at_stairs() else "no path to stairs")
+				return
+		elif not _plan_frontier():
+			stop("floor explored — press X for stairs")
+			return
+	if _path_i < _path.size():
+		var wp := Vector3(_path[_path_i].x + 0.5, player.global_position.y, _path[_path_i].y + 0.5)
+		var to := wp - player.global_position
+		to.y = 0.0
+		if to.length() < 0.8:
+			_path_i += 1
+		else:
+			player.rotation.y = lerp_angle(player.rotation.y, atan2(-to.x, -to.z), minf(1.0, delta * 12.0))
+			var spd := player.walk_speed * RUN * player.statuses.mod(&"speed")
+			var flat := to.normalized() * spd
+			player.velocity.x = flat.x
+			player.velocity.z = flat.z
+
+
+func _danger_check() -> String:
+	var w := player.world
+	var here: Vector2i = w.map.cell_of(player.global_position)
+	for c: Creature in w.creatures:
+		if c.alive() and c is Monster and not (c as Monster).disguised and c.hostile_to.has(&"player"):
+			if c._flat_dist(player.global_position) < 12.0 and w.line_of_sight(here, c.cell()):
+				return "spotted " + c.display_name
+	var seen := _seen_item(here)
+	if seen != "":
+		return seen
+	return ""
+
+
+## The nearest un-noted loot or settled pickup inside 12 m with a clear line.
+func _seen_item(here: Vector2i) -> String:
+	var w := player.world
+	var best := ""
+	var best_id := 0
+	var best_d := 12.0 * 12.0
+	for node in w.get_tree().get_nodes_in_group(&"loot"):
+		if not (node is Loot) or not is_instance_valid(node):
+			continue
+		if _noted_items.has(node.get_instance_id()):
+			continue
+		var loot := node as Loot
+		var d := _flat_sq(loot.global_position)
+		if d < best_d and w.line_of_sight(here, w.map.cell_of(loot.global_position)):
+			best_d = d
+			best_id = node.get_instance_id()
+			best = "spotted " + _loot_name(loot)
+	for node in w.get_tree().get_nodes_in_group(&"pickups"):
+		if not (node is Pickup) or not is_instance_valid(node):
+			continue
+		if _noted_items.has(node.get_instance_id()):
+			continue
+		var pile := node as Pickup
+		if pile.flying:
+			continue
+		var d := _flat_sq(pile.global_position)
+		if d < best_d and w.line_of_sight(here, w.map.cell_of(pile.global_position)):
+			best_d = d
+			best_id = node.get_instance_id()
+			best = "spotted " + _pickup_name(pile)
+	if best_id != 0:
+		_noted_items[best_id] = true
+	return best
+
+
+func _flat_sq(at: Vector3) -> float:
+	var d := at - player.global_position
+	return d.x * d.x + d.z * d.z
+
+
+func _loot_name(loot: Loot) -> String:
+	if loot.stack:
+		return Run.display_name(loot.stack)
+	if loot.kind == &"key":
+		return "a key"
+	return String(Defs.item(loot.id).get("name", "something"))
+
+
+func _pickup_name(pile: Pickup) -> String:
+	if pile.kind == &"gold":
+		return "gold"
+	if pile.item_id != &"":
+		return String(Defs.item(pile.item_id).get("name", String(pile.item_id)))
+	return String(pile.kind).capitalize()
+
+
+func _plan_frontier() -> bool:
+	var w := player.world
+	var map: DungeonMap = w.map
+	var explored: Explored = w.hud.get(&"explored") as Explored
+	var from := map.cell_of(player.global_position)
+	var target_cell := Vector2i(-1, -1)
+	var best_d := INF
+	if explored:
+		for y in range(1, map.h - 1):
+			for x in range(1, map.w - 1):
+				var c := Vector2i(x, y)
+				if not map.walkable(c) or map.at(c) == DungeonMap.T.DOOR:
+					continue
+				if explored.has(c):
+					continue
+				# candidate unexplored walkable cell adjacent to an explored cell
+				var near_known := false
+				for off: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+					var nb := c + off
+					if explored.has(nb) and not _door_locked(nb):
+						near_known = true
+						break
+				if near_known:
+					var d := Vector2(from).distance_squared_to(Vector2(c))
+					if d < best_d and not w.sim.is_burning(c) and w.sim.gas_at(c) < 0.2:
+						best_d = d
+						target_cell = c
+	if target_cell.x < 0:
+		return false
+	_path = w.astar.get_point_path(from, target_cell, true)
+	for pt: Vector2 in _path:
+		if _door_locked(Vector2i(pt)):
+			return false
+	_path_i = 1
+	return _path.size() > 1
+
+
+func _at_stairs() -> bool:
+	var w := player.world
+	if w == null or w.map == null:
+		return false
+	var st: Vector3 = w.map.world_of(w.map.exit)
+	var d := Vector2(player.global_position.x - st.x, player.global_position.z - st.z).length()
+	return d <= 1.8
+
+
+func _plan_stairs() -> bool:
+	var w := player.world
+	if w == null or w.map == null:
+		return false
+	var from: Vector2i = w.map.cell_of(player.global_position)
+	_path = w.astar.get_point_path(from, w.map.exit, true)
+	if _path.size() <= 1:
+		return false
+	for pt: Vector2 in _path:
+		if _door_locked(Vector2i(pt)):
+			return false
+	_path_i = 1
+	return true
+
+
+func _door_locked(c: Vector2i) -> bool:
+	var w := player.world
+	if w and w.get(&"view") and w.view.doors.has(c):
+		var dp: Node3D = w.view.doors[c]
+		return is_instance_valid(dp) and bool(dp.get_meta(&"locked", false))
+	return false

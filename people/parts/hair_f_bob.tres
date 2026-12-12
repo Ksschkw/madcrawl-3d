@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="RiderPart" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://people/rider_part.gd" id="1"]
+[ext_resource type="PackedScene" path="res://people/models/hair_f_bob.glb" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "Bob"
+slot = 2
+sex = 2
+model = ExtResource("2")
+whole = 2
+zone_light = Vector3(0.2000, 0.0318, 0.2000)
