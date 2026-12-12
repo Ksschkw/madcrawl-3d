@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--missileshot"):
+		_missileshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--streakshot"):
 		_streakshot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--splittest"):
@@ -721,6 +723,36 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --path . -- --missileshot   (every monster missile hung in the air in a row)
+func _missileshot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	var wait := func(seconds: float) -> void:
+		await get_tree().create_timer(seconds, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+	await wait.call(1.5)
+	if player.third_person:
+		player.toggle_third_person()
+	hud.visible = false
+	await wait.call(1.0)
+	player._body_model.visible = false
+	var cam := player.cam
+	var i := 0
+	for kind: StringName in Spit.KINDS:
+		var at := cam.global_position - cam.global_basis.z * 3.4 + cam.global_basis.x * ((i % 4) - 1.5) * 1.25 \
+			+ cam.global_basis.y * (0.5 - floorf(i / 4.0) * 1.1)
+		var s := Spit.shoot(self, at, at + cam.global_basis.x, 0.0, null, kind)
+		s.set_physics_process(false)
+		if kind in [&"arrow", &"spit", &"lightning"]:
+			s.rotation = Vector3(0, cam.global_rotation.y + PI * 0.5, 0)
+		if s._light:
+			s._light.visible = false
+		i += 1
+	await wait.call(0.7)
+	_save_shot("user://shots/missiles.png")
+	print("MISSILESHOT %d kinds" % i)
 	get_tree().quit()
 
 
