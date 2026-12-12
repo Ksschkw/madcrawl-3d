@@ -249,6 +249,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_haultest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--cmpshot"):
 		_cmpshot.call_deferred()
+	elif OS.get_cmdline_user_args().has("--bannershot"):
+		_bannershot.call_deferred()
 	elif OS.get_cmdline_user_args().has("--peertest"):
 		_peertest.call_deferred()
 	elif OS.get_cmdline_user_args().has("--missileshot"):
@@ -725,6 +727,18 @@ func _runetest() -> void:
 	_save_shot("user://shots/rune.png")
 	print("RUNETEST weapon fired=%d/%d %s" % [fired.size(), CharmData.WEAPON_RUNICS.size(), fired])
 	print("RUNETEST armour fired=%d %s" % [worn.size(), worn])
+	get_tree().quit()
+
+
+## Run: godot --path . -- --bannershot   (the walking-on-your-own pennant)
+func _bannershot() -> void:
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	await get_tree().create_timer(1.5, true, false, true).timeout
+	player.auto_explore.start()
+	await get_tree().create_timer(0.8, true, false, true).timeout
+	await RenderingServer.frame_post_draw
+	_save_shot("user://shots/banner.png")
+	print("BANNERSHOT walking=%s shown=%s" % [player.auto_explore.active, hud._explore_banner.visible])
 	get_tree().quit()
 
 

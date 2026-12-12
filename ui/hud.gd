@@ -470,8 +470,7 @@ var _perf: Label
 var _bench_label: Label
 var _fade: ColorRect
 var _explore_btn: Button
-var _explore_banner: PanelContainer
-var _explore_lbl: Label
+var _explore_banner: ExploreBanner
 
 
 func setup(w: Node) -> void:
@@ -557,25 +556,12 @@ func setup(w: Node) -> void:
 	_log_tab.visible = false
 	root.add_child(_log_tab)
 
-	_explore_banner = PanelContainer.new()
-	var eb_sb := StyleBoxFlat.new()
-	eb_sb.bg_color = Color(0.05, 0.04, 0.06, 0.56)
-	eb_sb.border_color = Color(GameTheme.RUNE, 0.45)
-	eb_sb.set_border_width_all(1)
-	eb_sb.set_corner_radius_all(8)
-	eb_sb.set_content_margin_all(8)
-	eb_sb.content_margin_left = 18
-	eb_sb.content_margin_right = 18
-	_explore_banner.add_theme_stylebox_override(&"panel", eb_sb)
-	_ignore(_explore_banner)
+	_explore_banner = ExploreBanner.new()
+	_explore_banner.pace = AutoExplore.SPEED
 	_explore_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_explore_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_explore_banner.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_explore_banner.offset_bottom = -92
-	_explore_lbl = GameTheme.label("AUTO-EXPLORING (%sx)  —  Press [X] or [Esc] to stop" % AutoExplore.SPEED, &"Bold")
-	_explore_lbl.add_theme_color_override(&"font_color", Color(GameTheme.TORCH, 0.92))
-	_explore_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_explore_banner.add_child(_explore_lbl)
+	_explore_banner.offset_bottom = -168
 	_explore_banner.visible = false
 	root.add_child(_explore_banner)
 
@@ -986,12 +972,7 @@ func _process(delta: float) -> void:
 			_explore_btn.text = label
 		if _explore_banner:
 			_explore_banner.visible = walking and not SpellCircle.showing() and p.hp > 0.0
-			if _explore_banner.visible:
-				if _explore_lbl:
-					var want_txt := ("HEADING TO STAIRS" if p.auto_explore.going_to_stairs else "AUTO-EXPLORING") + " (%sx)  —  Press [X] or [Esc] to stop" % AutoExplore.SPEED
-					if _explore_lbl.text != want_txt:
-						_explore_lbl.text = want_txt
-				_explore_banner.modulate.a = 0.72 + 0.16 * sin(Time.get_ticks_msec() * 0.005)
+			_explore_banner.heading = "TO THE STAIRS" if p.auto_explore.going_to_stairs else "EXPLORING"
 	# a conjured menu is in the world: the flat screen gets out of its way
 	root.modulate.a = move_toward(root.modulate.a, 0.0 if SpellCircle.showing() else 1.0, real * 6.0)
 	_vig.set_shader_parameter(&"hurt", p.hurt_flash() * 2.5 + (0.25 if p.hp < p.max_hp * 0.3 else 0.0))
