@@ -142,7 +142,13 @@ func _fill() -> void:
 			for i in 7:
 				_gold(rng.randi_range(10, 22))
 			for i in 4:
-				_decor(_at(_spot()), _pot)
+				var pot := GoldPot.new()
+				pot.world = world
+				pot.purse = rng.randi_range(18, 34)
+				pot.position = _at(_spot())
+				world.add_child(pot)
+				if world.view:
+					world.view.decor.append(pot)
 		&"cockatrice_nest":
 			for i in 2:
 				_spawn(&"cockatrice")
@@ -342,13 +348,6 @@ func _grave(n: Node3D) -> void:
 	Look.part(n, Look.box(Vector3(0.68, 0.08, 1.23)), Props.WOOD_DARK, Vector3(rng.randf_range(0, 0.25), 0.28, 0.15), Vector3(0, rng.randf_range(-0.2, 0.2), 0))
 
 
-func _pot(n: Node3D) -> void:
-	Look.part(n, Look.cyl(0.34, 0.24, 0.48, 10), Color("26262c"), Vector3(0, 0.24, 0))
-	Look.part(n, Look.cyl(0.37, 0.37, 0.07, 10), Color("3a3a44"), Vector3(0, 0.49, 0))
-	for i in 9:
-		Look.part(n, Look.cyl(0.08, 0.08, 0.03, 8), Color("ffd24a"), Vector3(rng.randf_range(-0.2, 0.2), 0.53 + rng.randf() * 0.08, rng.randf_range(-0.2, 0.2)), Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5)), 0.5)
-
-
 func _nest(n: Node3D) -> void:
 	for i in 26:
 		var a := i * TAU / 26.0
@@ -428,6 +427,37 @@ func _guardian(n: Node3D) -> void:
 	Look.part(n, Look.ball(0.21), grey.lightened(0.08), Vector3(0, 1.45, 0))
 	Look.part(n, Look.box(Vector3(0.09, 1.35, 0.14)), grey.darkened(0.12), Vector3(0.34, 0.98, 0.14))
 	Look.part(n, Look.box(Vector3(0.4, 0.09, 0.14)), grey.darkened(0.12), Vector3(0.34, 1.35, 0.14))
+	n.add_child(Props.solid(0.4, 1.7))
+
+
+## A leprechaun's pot: E tips the coins into your purse and leaves it empty.
+class GoldPot extends Node3D:
+	var world: Node
+	var purse := 25
+	var interact_reach := 2.6
+	var _coins: Node3D
+
+	func _ready() -> void:
+		add_to_group(&"interact")
+		var pot := Node3D.new()
+		add_child(pot)
+		Look.part(pot, Look.cyl(0.34, 0.24, 0.48, 10), Color("26262c"), Vector3(0, 0.24, 0))
+		Look.part(pot, Look.cyl(0.37, 0.37, 0.07, 10), Color("3a3a44"), Vector3(0, 0.49, 0))
+		Look.bake(pot, "goldpot", 0.01)
+		_coins = Node3D.new()
+		add_child(_coins)
+		for i in 9:
+			Look.part(_coins, Look.cyl(0.08, 0.08, 0.03, 8), Color("ffd24a"), Vector3(randf_range(-0.2, 0.2), 0.53 + randf() * 0.08, randf_range(-0.2, 0.2)), Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5)), 0.5)
+
+	func prompt(_p: Player) -> String:
+		return "[E] Take the gold"
+
+	func interact(p: Player) -> void:
+		remove_from_group(&"interact")
+		_coins.queue_free()
+		p.gold += purse
+		p.said.emit("+%d gold" % purse)
+		Sfx.play(&"ui_pick")
 
 
 ## NetHack's throne: sit and see what the crown of the dungeon gives you.

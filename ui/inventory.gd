@@ -22,6 +22,8 @@ var _card: ItemCard
 var _menu: PanelContainer
 var _quick_btns: Array[Button] = []
 var _selected := 0           ## uid
+var _pick_scroll := 0        ## uid of a scroll waiting to be told what it is for; 0 = none
+var _pick_need: StringName   ## &"enchant" or &"identify"
 var _built := false
 
 
@@ -142,18 +144,47 @@ func _wire(s: ItemSlot) -> void:
 		_read(s.stack))
 	s.pressed.connect(func() -> void:
 		_close_menu()
+		if _pick_scroll != 0:
+			if s.stack:
+				_choose(s.stack.uid)
+			return
 		if s.stack:
 			_selected = s.stack.uid
 			_read(s.stack))
 	s.right_clicked.connect(func() -> void:
-		if s.stack:
+		if s.stack and _pick_scroll == 0:
 			_selected = s.stack.uid
 			_read(s.stack)
 			_open_menu(s))
 
 
+## A scroll has been read that works on one thing: show only what it can work on.
+func start_pick(scroll_uid: int, need: StringName) -> void:
+	_close_menu()
+	_pick_scroll = scroll_uid
+	_pick_need = need
+	_selected = 0
+	_refresh()
+	var first := _grid.get_child(0) as ItemSlot if _grid.get_child_count() > 0 else null
+	if first and first.stack:
+		_selected = first.stack.uid
+		_read(first.stack)
+		_mark_selected()
+		first.grab_focus.call_deferred()
+
+
+func _choose(uid: int) -> void:
+	var scroll := _pick_scroll
+	if player.pack.get_uid(uid) == null:
+		return
+	_pick_scroll = 0
+	wants_close.emit()
+	player.read_scroll_on(scroll, uid)
+
+
 func opened() -> void:
 	_close_menu()
+	_pick_scroll = 0
 	_show_tab(_tab)
 	var first := _grid.get_child(0) as ItemSlot if _grid.get_child_count() > 0 else null
 	if first:
@@ -173,14 +204,20 @@ func _refresh() -> void:
 	var pack := player.pack
 	_header.text = "PACK  %d / %d slots      STR %d      %d gold   %d keys" % [pack.used(), pack.slots, player.strength, player.gold, player.keys]
 	_header.modulate = Color(1.0, 0.55, 0.45) if pack.full() else Color.WHITE
+	if _pick_scroll != 0:
+		_header.text = "CHOOSE WHAT TO %s    click or E     Esc keeps the scroll" % ("ENCHANT" if _pick_need == &"enchant" else "IDENTIFY")
+		_header.modulate = GameTheme.TORCH
 	for c in _grid.get_children():
 		_grid.remove_child(c)
 		c.queue_free()
 	var cats: Array = TABS[_tab][1]
 	var shown: Array[ItemStack] = []
-	for s in pack.stacks:
-		if cats.is_empty() or s.def().cat in cats:
-			shown.append(s)
+	if _pick_scroll != 0:
+		shown = player.scroll_targets(_pick_need, _pick_scroll)
+	else:
+		for s in pack.stacks:
+			if cats.is_empty() or s.def().cat in cats:
+				shown.append(s)
 	# at least two rows, so the pack looks like a pack
 	for i in maxi(COLUMNS * 2, ceili(shown.size() / float(COLUMNS)) * COLUMNS):
 		var slot := ItemSlot.new()
@@ -215,6 +252,9 @@ func _read(s: ItemStack) -> void:
 	var held: ItemStack = null
 	if def.cat in [&"weapon", &"armour"]:
 		held = player.pack.get_uid(player.equipped.get(def.cat, 0))
+	if _pick_scroll != 0:
+		_card.show_item(s, held, [["E", String(_pick_need)], ["Esc", "cancel"]], player.strength)
+		return
 	var keys := []
 	if player.primary_use(s) != &"":
 		keys.append(["E", String(player.primary_use(s))])
@@ -268,6 +308,8 @@ func _use(use: StringName) -> void:
 	if s == null or not player.can_do(s, use):
 		return
 	player.use_stack(s.uid, use)
+	if _pick_scroll != 0:
+		return       # the scroll wants to know what it is for: stay open
 	# world-targeted uses happen outside the pack: get out of the way
 	if use in [&"drink", &"throw", &"pour", &"read", &"burn", &"zap", &"snap", &"eat", &"plant", &"decoy", &"offer"]:
 		wants_close.emit()
@@ -294,6 +336,18 @@ func _bind_uid(uid: int, i: int) -> void:
 func handle_key(event: InputEventKey) -> bool:
 	if event.echo:
 		return false
+	if _pick_scroll != 0:
+		match event.physical_keycode:
+			KEY_I, KEY_ESCAPE, KEY_TAB:
+				_pick_scroll = 0
+				wants_close.emit()
+			KEY_E:
+				_choose(_selected)
+			KEY_T, KEY_Q, KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
+				pass
+			_:
+				return false
+		return true
 	match event.physical_keycode:
 		KEY_I, KEY_ESCAPE, KEY_TAB:
 			if _menu.visible:

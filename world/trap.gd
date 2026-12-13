@@ -9,6 +9,7 @@ var kind: StringName
 var revealed := true
 var uses := 1
 var interact_reach := 2.2
+var _body: StaticBody3D
 var _art: Node3D
 var _tell: MeshInstance3D
 var _wait := 0.0
@@ -174,6 +175,9 @@ func _build() -> void:
 				Look.part(p, Look.box(Vector3(0.11, 0.5, 0.11)), grey.darkened(0.1), Vector3(s * 0.26, 0.78, 0.1), Vector3(-0.7, 0, s * 0.25))
 				Look.part(p, Look.ball(0.04), DARK, Vector3(s * 0.08, 1.17, 0.19))
 	Look.bake(_art, "trap_%s" % kind, 0.008)
+	if data().look == &"statue":
+		_body = Props.solid(0.36, 1.4)
+		add_child(_body)
 	if not revealed:
 		_art.visible = false
 		# the tell: a patch of floor a shade too dark, with two scratches
@@ -434,6 +438,9 @@ func _fall_through(who: Node3D, floors: int) -> void:
 			who.hurt(8.0, &"blunt", self)
 			return
 		who.hurt(4.0, &"blunt", self)
+		# nobody walks on thin air while the floor below comes up
+		who.velocity = Vector3.ZERO
+		who.set_physics_process(false)
 		world.descend.call_deferred()
 	elif who is Creature:
 		(who as Creature).take_hit((who as Creature).hp + 99.0, null, Vector3.DOWN * 6.0, &"blunt")
@@ -455,6 +462,8 @@ func _portal(who: Node3D) -> void:
 
 func _wake() -> void:
 	_art.visible = false
+	if is_instance_valid(_body):
+		_body.queue_free()       # the stone has got up and walked
 	var pool: Array = [&"goblin_shieldbearer", &"skeleton", &"ogreling", &"brass_sentry"]
 	var m: Monster = world._monster(world.map.cell_of(global_position), pool[mini(randi() % (1 + world.depth / 2), pool.size() - 1)])
 	m.state = Creature.S.HUNT

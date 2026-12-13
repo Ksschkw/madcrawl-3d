@@ -208,7 +208,7 @@ static func _ring(radius: float, thick: float) -> TorusMesh:
 func _fire_on(on: Node3D, at: Vector3, size: float) -> void:
 	var f := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.32, 0.45) * size
+	q.size = Vector2(0.48, 0.68) * size
 	f.mesh = q
 	f.material_override = Look.flame()
 	f.position = at

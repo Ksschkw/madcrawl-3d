@@ -67,7 +67,7 @@ static func chill(root: Node, on: bool) -> void:
 static func ablaze(height: float, radius: float) -> Node3D:
 	var root := Node3D.new()
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.32, 0.5)
+	quad.size = Vector2(0.62, 1.0)
 	for f: Array in [[0.0, 0.42, 1.0, 1.35], [1.0, 0.24, -0.8, 1.0], [-1.0, 0.62, 0.3, 0.9], [0.2, 0.14, -1.0, 0.8]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = quad

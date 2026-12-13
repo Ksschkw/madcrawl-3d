@@ -209,7 +209,7 @@ func title() -> String:
 
 func prompt(p: Player) -> String:
 	var full := kind == &"consumable" and not p.pack.can_take(stack if stack else ItemStack.make(id))
-	return ("PACK FULL  —  " if full else "[E] take  ") + describe(p)
+	return (p.no_room_for(stack if stack else ItemStack.make(id)) + "  —  " if full else "[E] take  ") + describe(p)
 
 
 func interact(p: Player) -> void:

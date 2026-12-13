@@ -440,6 +440,7 @@ var pause_spell: SpellCircle
 var explored: Explored
 var minimap: Minimap
 var _vig: ShaderMaterial
+var _blaze: ColorRect          ## flames round the screen while you burn
 var _cross: Reticle
 var _prompt: PromptPlaque
 var _named: Loot               ## whose name the prompt has taken over from
@@ -491,6 +492,16 @@ func setup(w: Node) -> void:
 	_vig.shader = sh
 	vig.material = _vig
 	root.add_child(vig)
+
+	_blaze = ColorRect.new()
+	_blaze.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ignore(_blaze)
+	var blaze := ShaderMaterial.new()
+	blaze.shader = preload("res://shaders/screen_fire.gdshader")
+	blaze.set_shader_parameter(&"amount", 0.0)
+	_blaze.material = blaze
+	_blaze.visible = false
+	root.add_child(_blaze)
 
 	_cross = Reticle.new()
 	_cross.player = world.player
@@ -983,6 +994,12 @@ func _process(delta: float) -> void:
 	_vig.set_shader_parameter(&"hurt", p.hurt_flash() * 2.5 + (0.25 if p.hp < p.max_hp * 0.3 else 0.0))
 
 	var view := get_viewport().get_visible_rect().size
+	var mat := _blaze.material as ShaderMaterial
+	var lit := 1.0 if p.hp > 0.0 and p.statuses.has(&"burning") else 0.0
+	var fire := move_toward(float(mat.get_shader_parameter(&"amount")), lit, real * 3.0)
+	mat.set_shader_parameter(&"amount", fire)
+	mat.set_shader_parameter(&"aspect", view.x / maxf(view.y, 1.0))
+	_blaze.visible = fire > 0.0
 	# (neither can be projected until it has been hung out in front of the eye)
 	if p.vitals.position.z < 0.0:
 		_vig.set_shader_parameter(&"clear_at", p.cam.unproject_position(p.vitals.global_position) / view)

@@ -312,7 +312,11 @@ func idol(at: Vector3, facing: Vector3) -> void:
 	var col := STONE * 1.25
 	col.a = 1.0
 	var side := facing.cross(Vector3.UP).normalized()
-	_solid(at, at + Vector3.UP * 3.0, 1.45)
+	if _near_tunnel(at + Vector3.UP * 1.5, 1.95):
+		# by a way through: a slimmer core, so it cannot be walked into and still leaves room
+		solids.append({"a": at, "b": at + Vector3.UP * 3.0, "radius": 0.8, "sharp": false})
+	else:
+		_solid(at, at + Vector3.UP * 3.0, 1.45)
 	lathe(at, Basis.IDENTITY, PackedVector2Array([Vector2(1.7, -0.1), Vector2(1.7, 0.45), Vector2(1.35, 0.5), Vector2(1.35, 0.85), Vector2(0.001, 0.9)]), col, 8)
 	lathe(at + Vector3.UP * 0.8, Basis.IDENTITY, PackedVector2Array([Vector2(1.15, 0), Vector2(0.95, 0.9), Vector2(1.05, 1.7), Vector2(0.55, 2.3), Vector2(0.001, 2.35)]), col, 9, 0.06)
 	var head := at + Vector3.UP * 3.15

@@ -8,6 +8,10 @@ var _def: Dictionary = {}
 var _parts: Node3D
 var _shed := 0         ## how many times it has come apart
 var _lift := 0.0       ## held off the floor by levitation
+var _body_lift := 0.0  ## how far above its own feet a flier's body is drawn
+var _trim: Node3D      ## stripes, combs and hats, carried on a borrowed body
+var _guard_shield: Node3D  ## the shield brought round in front, for those that carry one
+var _guard_up := 0.0       ## 0 at the side .. 1 squarely in front
 var _pupils: Array[Node3D] = []
 var _swing := 0.0
 var _hurt := 0.0
@@ -119,7 +123,18 @@ func setup_monster(w: Node, at: Vector2i, the_kind: StringName) -> void:
 		_paint(&"tint", _def.tint)
 	if _def.has("paint"):
 		_paint(&"paint", _def.paint)
+	var bare := _parts.get_child_count()
 	_extras()
+	if _model and _parts.get_child_count() > bare:
+		var worn := _parts.get_children().slice(bare)
+		_trim = Node3D.new()
+		_model.add_child(_trim)
+		_trim.transform = _model.transform.affine_inverse()
+		for part: Node in worn:
+			part.reparent(_trim, false)
+	var drawn: Node3D = _model if _model else _static_model
+	if drawn:
+		_body_lift = drawn.position.y
 	MonsterArmour.dress(_model, kind, rng)
 	if _model == null and _static_model == null:
 		Look.bake(_parts, "", 0.012)
@@ -634,8 +649,12 @@ func _equip_gear(gear: StringName) -> void:
 			_grip(held, true)
 		&"bow":
 			held = _make_bow()
-			held.position = Vector3(-0.4, 0.5, -0.15)
+			held.position = Vector3(-0.4, 0.7, -0.15)
 			_grip_left(held, true)
+			if _model:
+				# stood up in the fist (the arm hangs: +X is up), limbs top and bottom
+				held.quaternion = Quaternion(Vector3.UP, Vector3(1.0, 0.0, 0.2).normalized())
+				held.position = Vector3(0.0, 0.02, -0.2)
 		&"axe":
 			held = _make_axe(false)
 			held.position = Vector3(0.42, 0.35, -0.1)
@@ -657,6 +676,12 @@ func _equip_gear(gear: StringName) -> void:
 			var shield := _make_shield()
 			shield.position = Vector3(-0.42, 0.5, -0.12)
 			_attach_left_arm(shield)
+			_guard_shield = _make_shield()
+			_guard_shield.name = "Guard"
+			Look.part(_guard_shield, Look.ball(0.11), Color("c9b25a"), Vector3(0, 0, 0.05))
+			Look.bake(_guard_shield, "", 0.014)
+			_guard_shield.visible = false
+			_parts.add_child(_guard_shield)
 		&"warchief":
 			held = _make_axe(true)
 			held.position = Vector3(0.48, 0.4, -0.15)
@@ -728,12 +753,23 @@ func _make_axe(heavy_axe: bool) -> Node3D:
 	return a
 
 
+## Limbs along Y, the belly of the arc to +Z, the string straight across behind it.
 func _make_bow() -> Node3D:
 	var b := Node3D.new()
 	b.name = "Bow"
-	Look.part(b, Look.cyl(0.024, 0.024, 0.45, 6), Props.WOOD, Vector3(0, 0.22, 0.06), Vector3(-0.35, 0, 0))
-	Look.part(b, Look.cyl(0.024, 0.024, 0.45, 6), Props.WOOD, Vector3(0, -0.22, 0.06), Vector3(0.35, 0, 0))
-	Look.part(b, Look.cyl(0.008, 0.008, 0.82, 5), Props.ROPE, Vector3(0, 0, -0.05))
+	var wood := Color("b9793a")
+	var half := 0.55
+	for side: float in [-1.0, 1.0]:
+		var was := Vector3(0, 0, 0.24)
+		for i in 4:
+			var k := float(i + 1) / 4.0
+			var at := Vector3(0, side * half * k, 0.24 * (1.0 - k * k))
+			var seg := at - was
+			Look.part(b, Look.cyl(0.04 - k * 0.018, 0.045 - k * 0.018, seg.length() * 1.1, 6), wood, (was + at) * 0.5, Vector3(seg.angle_to(Vector3.UP) * (1.0 if seg.z > 0.0 else -1.0), 0, 0))
+			was = at
+		Look.part(b, Look.ball(0.035), Color("e8dcc0"), was)
+	Look.part(b, Look.cyl(0.055, 0.055, 0.14, 6), Color("7a2d24"), Vector3(0, 0, 0.24))
+	Look.part(b, Look.cyl(0.007, 0.007, half * 2.0, 5), Color("f2ead0"), Vector3.ZERO)
 	return b
 
 
@@ -1137,6 +1173,8 @@ func _physics_process(delta: float) -> void:
 	_separate(delta)
 	_submerge(delta)
 	_settle(delta)
+	if _guard_shield and state != S.DEAD:
+		_guard(delta)
 	if state != S.DEAD and _def.get("ignites_floor", false) and world and world.get(&"sim"):
 		var c := cell()
 		var t: int = world.map.at(c)
@@ -1145,12 +1183,73 @@ func _physics_process(delta: float) -> void:
 			world.sim.ignite(c, 3)
 
 
+## A shield-bearer with someone near brings the shield round in front and squares up behind
+## it. It drops while they swing and recover: that, or their back, is the opening.
+func _guard(delta: float) -> void:
+	var want := state == S.HUNT and is_instance_valid(grudge) and _flat_dist(grudge.global_position) < 7.0 \
+		and _windup <= 0.0 and _recover <= 0.0 and not statuses.flag(&"cannot_act")
+	_guard_up = move_toward(_guard_up, 1.0 if want else 0.0, delta * 5.0)
+	_guard_shield.visible = _guard_up > 0.05
+	if not _guard_shield.visible:
+		return
+	var tall: float = _model.height if _model else 1.3
+	var side := Vector3(-0.45, tall * 0.4, -0.1)
+	var front := Vector3(-0.06, tall * 0.46, -0.48)
+	_guard_shield.position = side.lerp(front, _guard_up)
+	_guard_shield.rotation.y = lerpf(PI * 0.5, PI, _guard_up)
+	_guard_shield.scale = Vector3.ONE * lerpf(1.0, 1.75, _guard_up)
+	if want and not _moving:
+		_face(grudge.global_position, delta * 0.9)
+
+
+## A blow caught on the shield: it rocks back, throws sparks and says so.
+func _show_block() -> void:
+	Sfx.at(&"crate", global_position, 3.0, 1.6)
+	if world == null or not is_inside_tree():
+		return
+	var at := global_position + Vector3.UP * head_height * 0.6 - global_basis.z * 0.7
+	var sparks := Runics.sparks(Color("ffe08a"), 18, 0.35)
+	sparks.one_shot = true
+	sparks.explosiveness = 0.95
+	sparks.initial_velocity_min = 1.5
+	sparks.initial_velocity_max = 4.0
+	world.add_child(sparks)
+	sparks.global_position = at
+	sparks.emitting = true
+	sparks.finished.connect(sparks.queue_free)
+	var word := Label3D.new()
+	word.text = "BLOCKED"
+	word.font = GameTheme.TITLE
+	word.font_size = 64
+	word.pixel_size = 0.005
+	Look.lettering(word)
+	word.outline_size = 18
+	word.outline_modulate = Color(0.02, 0.02, 0.03)
+	word.modulate = Color("cfe6ff")
+	word.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	world.add_child(word)
+	word.global_position = at + Vector3.UP * 0.4
+	var tw := word.create_tween().set_parallel()
+	tw.tween_property(word, ^"position:y", word.position.y + 0.7, 0.6).set_ease(Tween.EASE_OUT)
+	tw.tween_property(word, ^"modulate:a", 0.0, 0.6).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(word.queue_free)
+	if _guard_shield:
+		var jolt := _guard_shield.create_tween()
+		jolt.tween_property(_parts, ^"position:z", 0.14, 0.05)
+		jolt.tween_property(_parts, ^"position:z", 0.0, 0.15)
+
+
 ## A flier that is asleep, felled or held does not stay hung in the air: it comes down to the
 ## floor, and climbs again once it can.
 func _settle(delta: float) -> void:
 	if not _tac.has("high") or state in [S.DEAD, S.FLYING] or world == null:
 		return
-	if state in [S.SLEEP, S.DOWN, S.STUNNED, S.SURRENDER, S.CAPTIVE] or statuses.flag(&"cannot_act"):
+	var grounded := state in [S.SLEEP, S.DOWN, S.STUNNED, S.SURRENDER, S.CAPTIVE] or statuses.flag(&"cannot_act")
+	# the body is drawn well above its own feet, so that has to come down too
+	var drawn: Node3D = _model if _model else _static_model
+	if drawn:
+		drawn.position.y = move_toward(drawn.position.y, 0.0 if grounded else _body_lift, delta * 4.0)
+	if grounded:
 		_fly_h = move_toward(_fly_h, 0.0, delta * 7.0)
 	elif not _moving:
 		_fly_h = move_toward(_fly_h, float(_tac.get("high", 0.0)), delta * 3.0)
@@ -1434,7 +1533,10 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := 
 			if to_from.length() > 0.01 and fwd.length() > 0.01 and fwd.normalized().dot(to_from.normalized()) > 0.25:
 				amount *= float(_def.frontal_mult)
 				push *= 0.5
-				Sfx.at(&"crate", global_position, -2.0, 1.4)
+				if _guard_shield:
+					_show_block()
+				else:
+					Sfx.at(&"crate", global_position, -2.0, 1.4)
 	super(amount, from, push, kind_of_hit, poise_dmg, zone, props)
 	if state == S.DEAD:
 		return
@@ -1888,6 +1990,10 @@ func die(by: Node3D) -> void:
 		if world.player:
 			world.player.said.emit("A key clatters free.")
 	_drop_stolen()
+	if _trim:
+		_trim.visible = false      # it does not follow the body down, so it goes
+	if _guard_shield:
+		_guard_shield.visible = false
 	if _def.has("splits_into"):
 		_split.call_deferred(_def.splits_into)
 		# nothing is left of it but the two pieces
@@ -1924,7 +2030,7 @@ func _ground_y() -> float:
 	if hover > 0.0:
 		y += hover + sin(Time.get_ticks_msec() * 0.003 + rng.seed) * 0.15
 	if _tac.has("high"):
-		y += _fly_h + sin(Time.get_ticks_msec() * 0.009 + rng.seed) * 0.12
+		y += _fly_h + sin(Time.get_ticks_msec() * 0.009 + rng.seed) * 0.12 * clampf(_fly_h, 0.0, 1.0)
 	return y
 
 

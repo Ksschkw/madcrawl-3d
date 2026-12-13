@@ -19,10 +19,10 @@ static func torch(light := true) -> Node3D:
 	var f := MeshInstance3D.new()
 	f.name = "Flame"
 	var q := QuadMesh.new()
-	q.size = Vector2(0.32, 0.5)
+	q.size = Vector2(0.44, 0.68)
 	f.mesh = q
 	f.material_override = Look.flame()
-	f.position = Vector3(0, 0.72, 0)
+	f.position = Vector3(0, 0.79, 0)
 	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	t.add_child(f)
 	if light:
@@ -145,6 +145,22 @@ static func gold() -> Node3D:
 		Look.part(g, Look.cyl(0.07, 0.07, 0.02, 10), Color("e0b23c"), Vector3(cos(a) * r, 0.01 + (6 - i) * 0.018, sin(a) * r), Vector3(randf() * 0.3, 0, randf() * 0.3), 0.25)
 	Look.bake(g, "", 0.006)
 	return g
+
+
+## Something you cannot walk through: a round post `radius` wide and `height` tall.
+static func solid(radius: float, height: float) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Solid"
+	body.collision_layer = DungeonView.SCENERY_LAYER
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = radius
+	cyl.height = height
+	cs.shape = cyl
+	cs.position.y = height * 0.5
+	body.add_child(cs)
+	return body
 
 
 ## A stone pillar, 3 m tall and 0.5 m in radius, standing on its origin. Scale it to fit.

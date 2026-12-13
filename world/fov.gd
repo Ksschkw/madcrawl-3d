@@ -18,6 +18,8 @@ var _acc := 0.0
 var _last := Vector2i(-99, -99)
 var _stale := 0.0
 var _open_doors := -1
+var _held := {}               ## cell index -> when it was last truly in sight (ms)
+const HOLD_MS := 900
 
 
 func setup(w: Node) -> void:
@@ -71,6 +73,22 @@ func compute(origin: Vector2i) -> void:
 		seen[map.idx(origin)] = 1
 	for o in OCTANTS:
 		_cast(origin, 1, 1.0, 0.0, o[0], o[1], o[2], o[3])
+	_linger()
+
+
+## A step across a doorway changes the whole picture. Cells just lost stay drawn a little
+## longer, so rooms and things do not flicker while you shuffle on the edge of seeing them.
+func _linger() -> void:
+	var now := Time.get_ticks_msec()
+	var i := seen.find(1)
+	while i >= 0:
+		_held[i] = now
+		i = seen.find(1, i + 1)
+	for k: int in _held.keys():
+		if now - int(_held[k]) > HOLD_MS:
+			_held.erase(k)
+		else:
+			seen[k] = 1
 
 
 func _opaque(x: int, y: int) -> bool:
@@ -139,7 +157,17 @@ func _apply_still() -> void:
 	var here: Vector3 = world.player.global_position
 	for d in view.decor:
 		if is_instance_valid(d):
-			d.visible = near_visible(map.cell_of(d.global_position)) or d.global_position.distance_to(here) < 14.0
+			d.visible = near_visible(map.cell_of(d.global_position)) or d.global_position.distance_to(here) < 6.0
+
+	# the gate is tall and lit: only when some of its dais is really in sight
+	for st: Node3D in world.get_tree().get_nodes_in_group(&"stairs"):
+		var at := map.cell_of(st.global_position)
+		var shown := false
+		for d: Vector2i in [Vector2i.ZERO, Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2)]:
+			if visible_cell(at + d) and not _opaque(at.x + d.x, at.y + d.y):
+				shown = true
+				break
+		st.visible = shown
 
 
 ## People and things move about, so they are looked at every time.

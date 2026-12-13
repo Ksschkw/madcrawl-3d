@@ -142,7 +142,7 @@ const ALL := {
 		"hp": 28.0, "speed": 2.4, "dmg": 3.2, "reach": 1.6, "sight": 11.0,
 		"head_height": 1.76, "hit_radius": 0.66, "size": 1.38,
 		"windup": 0.6, "recover": 0.85, "stagger_at": 0.7, "flee_below": 0.0, "poise": 32.0,
-		"frontal_mult": 0.5,
+		"frontal_mult": 0.2,
 		"voice": ["kid", 1.2], "hostile_to": [&"player", &"people"],
 		"model": &"goblin_shieldbearer", "gear": &"shield", "chatter": true,
 		"lore": "Hides behind a bolted iron buckler. Step behind it or knock it dizzy first.",

@@ -109,6 +109,8 @@ const HANDS_REST := Vector3(-0.03, 0.15, 0.03)
 var _tp_seen_swing := 0
 var _swing_t := 0.0
 var _swing_no := 0              ## goes up with every blow, for the third-person body
+const DROP_SPEED := -6.5        ## falling faster than this is a fall, not a jump
+const LAND_T := 0.45
 var _rooted_t := 0.0            ## feet planted while you drink or eat
 var _swing_len := 0.3
 var _kick_t := 0.0
@@ -149,6 +151,7 @@ var _shuffling_used := false
 var _recharge_acc := 0.0
 const DODGE_TIME := 0.38
 const DODGE_SPEED := 11.0
+var _fire_fx: Node3D
 var _fall_speed := 0.0
 var _sharp_cd := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -562,11 +565,32 @@ func swap_equipped(slot: StringName, s: ItemStack) -> ItemStack:
 	return old
 
 
+## The player has picked what the scroll is for.
+func read_scroll_on(scroll_uid: int, target_uid: int) -> void:
+	var s := pack.get_uid(scroll_uid)
+	var t := pack.get_uid(target_uid)
+	if s != null and t != null:
+		_read_scroll(s, t)
+
+
+## Why `s` will not go in, in a few words.
+func no_room_for(s: ItemStack) -> String:
+	var free := maxi(0, pack.slots - pack.used())
+	if free > 0:
+		return "NEEDS %d SLOTS, %d FREE" % [s.weight(), free]
+	return "PACK FULL %d/%d" % [pack.used(), pack.slots]
+
+
 ## True if `s` can go in; if not, says so. Every pickup, purchase and theft asks this first.
 func make_room(s: ItemStack) -> bool:
 	if pack.can_take(s):
 		return true
-	said.emit("Your pack is full. Drop something first [I].")
+	var why := "%s. Drop something first [I]." % no_room_for(s).capitalize()
+	for st: ItemStack in pack.stacks:
+		if st.def().get("cat") == &"wand" and st.charges <= 0:
+			why = "%s. Your %s is dry: snap or drop it [I]." % [no_room_for(s).capitalize(), Run.display_name(st)]
+			break
+	said.emit(why)
 	Sfx.play(&"bump", -4.0, 0.7)
 	return false
 
@@ -694,13 +718,58 @@ func _auto_target_stack(uses_needed: StringName) -> ItemStack:
 	return null
 
 
-func _read_scroll(s: ItemStack) -> void:
+## What a scroll can be turned on, for those that work on one thing: &"enchant" or &"identify".
+func scroll_targets(need: StringName, scroll_uid := 0) -> Array[ItemStack]:
+	var out: Array[ItemStack] = []
+	for st: ItemStack in pack.stacks:
+		if st.uid == scroll_uid:
+			continue
+		if need == &"enchant":
+			if st.def().get("cat") in [&"weapon", &"armour", &"wand"] and st.id not in [&"fists", &"rags"] and st.enchant < 10:
+				out.append(st)
+		elif not Run.is_known(st.id) or not st.known or (st.runic != &"" and not st.runic_known):
+			out.append(st)
+	return out
+
+
+## Enchanting and Identify ask what you mean them for. (Protect Armour already says.)
+func _scroll_need(def: Dictionary) -> StringName:
+	if def.id == &"protect_armour":
+		return &""
+	for e: Dictionary in def.get("on_read", []):
+		if e.get("do") in [&"enchant", &"identify"]:
+			return e.do
+	return &""
+
+
+func _read_scroll(s: ItemStack, chosen: ItemStack = null) -> void:
+	var need := _scroll_need(s.def())
+	if need != &"" and chosen == null:
+		var can := scroll_targets(need, s.uid)
+		if can.is_empty() and Run.is_known(s.id):
+			# keep the scroll: there is nothing for it to do
+			said.emit("Nothing to %s." % ("enchant" if need == &"enchant" else "identify"))
+			return
+		if can.size() > 1 and pack_spell:
+			pack_spell.open()
+			(pack_spell.content as InventoryScreen).start_pick(s.uid, need)
+			return
+		if can.size() == 1:
+			chosen = can[0]
 	_body_act(&"cast", 0.8, 1.7)
 	var def := s.def()
 	var on_list: Array = def.get("on_read", [])
 	pack.take(s.uid)
 	var ctx := EffectCtx.make(world, self, self, global_position)
 	ctx.item = def
+	ctx.stack = chosen
+	if def.id == &"protect_armour":
+		# it wards the suit you wear, never the weapon
+		var worn := pack.get_uid(equipped.get(&"armour", 0))
+		if worn != null and worn.id != &"rags":
+			ctx.stack = worn
+		else:
+			on_list = on_list.filter(func(e: Dictionary) -> bool: return e.get("do") != &"enchant")
 	for e: Dictionary in on_list:
 		if e.get("do") in [&"enchant", &"identify", &"recharge"] and ctx.stack == null:
 			ctx.stack = _auto_target_stack(e.get("do"))
@@ -1197,6 +1266,8 @@ func _physics_process(delta: float) -> void:
 		Sfx.play(&"land", clampf(_fall_speed * 0.4, -10.0, 0.0))
 		_shake = 0.1
 		_land_hurt(-_fall_speed)
+		if _fall_speed < DROP_SPEED:
+			_rooted_t = maxf(_rooted_t, LAND_T)       # feet first, then you may move
 		_fall_speed = 0.0
 	_was_on_floor = is_on_floor()
 	if statuses.flag(&"cannot_act") or _guard_break_t > 0.0:
@@ -1284,6 +1355,9 @@ func _physics_process(delta: float) -> void:
 			regen *= xp_sys.skill_mult(&"breath_regen")
 		breath = minf(max_breath, breath + regen * delta)
 		breath_changed.emit(breath, max_breath)
+	# dropping further than a jump: no steering until you are down
+	if not is_on_floor() and _fall_speed < DROP_SPEED and not statuses.has(&"levitating"):
+		dir = Vector3.ZERO
 	var accel := 14.0 if is_on_floor() else 3.0
 	velocity.x = move_toward(velocity.x, dir.x * spd, accel * spd * delta)
 	velocity.z = move_toward(velocity.z, dir.z * spd, accel * spd * delta)
@@ -2253,8 +2327,11 @@ func _show_held() -> void:
 		Look.chill(hands, iced)
 
 
-func status_ended(_id: StringName) -> void:
+func status_ended(id: StringName) -> void:
 	_show_held()
+	if id == &"burning" and _fire_fx:
+		_fire_fx.queue_free()
+		_fire_fx = null
 
 
 func status_started(id: StringName) -> void:
@@ -2264,6 +2341,10 @@ func status_started(id: StringName) -> void:
 			statuses.remove(&"burning")
 			return
 		said.emit("YOU ARE ON FIRE!")
+		if _fire_fx == null and _body:
+			# flames on the body you see from behind; through your own eyes the HUD shows them
+			_fire_fx = Look.ablaze(1.7, 0.4)
+			_body.add_child(_fire_fx)
 	elif id == &"levitating":
 		said.emit("Your feet leave the floor!")
 

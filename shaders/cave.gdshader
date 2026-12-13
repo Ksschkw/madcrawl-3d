@@ -100,7 +100,7 @@ void fragment() {
 		rough_v = mix(rough_v, 0.15, wet);
 	}
 	// damp, darker foot of every wall
-	col *= 1.0 - (1.0 - smoothstep(-0.3, 1.1, wpos.y)) * (1.0 - up) * 0.4;
+	col *= 1.0 - (1.0 - smoothstep(-0.3, 1.1, wpos.y)) * (1.0 - up) * 0.16;
 
 	float ao = UV2.y;
 	ALBEDO = col * (0.35 + 0.65 * ao);

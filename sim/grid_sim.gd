@@ -81,7 +81,7 @@ func setup(m: DungeonMap, v: DungeonView) -> void:
 		gas[m.idx(s)] = 1.0
 		gas_kind[m.idx(s)] = gas_ids.find(&"methane")
 		_mark_gas(s)
-	_flames = _mm(_quad(Vector2(0.9, 1.3)), Look.flame(), MAX_FLAMES)
+	_flames = _mm(_quad(Vector2(1.5, 2.0)), Look.flame(), MAX_FLAMES)
 	var gm := ShaderMaterial.new()
 	gm.shader = GAS_SHADER
 	_puffs = _mm(_quad(Vector2(2.2, 2.2)), gm, MAX_PUFFS, true)
@@ -800,7 +800,8 @@ func _actors_step() -> void:
 					if a.has_signal(&"said"):
 						a.said.emit("Sinking in heavy armour!")
 				_drown_acc[aid] = drown
-		elif t == DungeonMap.T.WATER and not flying and not levitating:
+		elif (t == DungeonMap.T.WATER or surface_at(c) == &"water") and not flying and not levitating:
+			# a pool, or a puddle on the floor: either one puts you out
 			st.event(&"enter_water")
 			st.add(&"wet")
 			_drown_acc.erase(aid)
@@ -940,8 +941,10 @@ func _draw() -> void:
 		var heat := clampf(fire[i] / 8.0, 0.35, 1.0)
 		if n >= MAX_FLAMES:
 			break
-		var off := Vector3(rng.randf_range(-0.35, 0.35), 0.0, rng.randf_range(-0.35, 0.35))
-		var s := rng.randf_range(0.7, 1.3) * (0.6 + heat * 0.5)
+		# the same place and size every draw, so a fire dances in its shader and does not jump about
+		var h := hash(c)
+		var off := Vector3(float(h % 71) / 100.0 - 0.35, -0.05, float((h / 71) % 71) / 100.0 - 0.35)
+		var s := (0.8 + float(h % 53) / 100.0) * (0.65 + heat * 0.45)
 		_flames.set_instance_transform(n, Transform3D(Basis.from_scale(Vector3(s, s * 1.2, s)), map.world_of(c) + off))
 		_flames.set_instance_custom_data(n, Color(float(cam_seed) * 0.13, heat, 0, 0))
 		cam_seed += 1

@@ -500,11 +500,11 @@ func _build_fires() -> void:
 	for p in flora.fires:
 		for i in 3:
 			var q := QuadMesh.new()
-			q.size = Vector2(0.55, 0.85)
+			q.size = Vector2(0.75, 1.15)
 			var f := MeshInstance3D.new()
 			f.mesh = q
 			f.material_override = Look.flame()
-			f.position = p + Vector3(cos(i * 2.1) * 0.15, 0.3, sin(i * 2.1) * 0.15)
+			f.position = p + Vector3(cos(i * 2.1) * 0.18, 0.45, sin(i * 2.1) * 0.18)
 			f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(f)
 			decor.append(f)

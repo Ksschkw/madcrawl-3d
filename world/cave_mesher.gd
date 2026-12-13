@@ -206,10 +206,14 @@ func build(glows: Array) -> Dictionary:
 			await breathe.call(0.4 + 0.35 * i / verts.size())
 		var p := verts[i]
 		var nrm := normal_at(p)
-		normals[i] = nrm
 		var gx := clampi(roundi(p.x / V), 0, nx - 1)
 		var gz := clampi(roundi(p.z / V), 0, nx - 1)
 		var c := gz * nx + gx
+		# the foot of a wall tucks under its own bulge and would face the floor, where no
+		# lamp can reach it (lights are worked out per vertex): tip it up to face the room
+		if p.y < map.floor_f[c] + 1.6 and nrm.y < 0.2 and nrm.y > -0.85:
+			nrm = Vector3(nrm.x, 0.2, nrm.z).normalized()
+		normals[i] = nrm
 		var col: Color = map.tint[c]
 		col.a = map.rough[c]
 		colors[i] = col
