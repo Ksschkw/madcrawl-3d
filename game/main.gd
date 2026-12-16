@@ -3920,46 +3920,88 @@ func descend(in_light := false) -> void:
 		if player.get(&"_fp") != null:
 			player._fp.visible = false
 		var dcam := Camera3D.new()
-		dcam.fov = 52.0
+		dcam.fov = 54.0
 		var cam_back := player.global_basis.z
 		cam_back.y = 0.0
 		cam_back = cam_back.normalized() if cam_back.length() > 0.05 else Vector3.BACK
-		var look_target := player.global_position + Vector3(0.0, 0.95, 0.0)
-		var cam_pos := look_target + cam_back * 3.2 + Vector3(0.0, 0.85, 0.0)
+		var look_target := player.global_position + Vector3(0.0, 1.0, 0.0)
+		var base_off := cam_back * 3.4 + Vector3(0.0, 0.85, 0.0)
 		add_child(dcam)
-		dcam.global_transform = Transform3D(Basis.looking_at(look_target - cam_pos, Vector3.UP), cam_pos)
+		dcam.global_transform = Transform3D(Basis.looking_at(look_target - (look_target + base_off), Vector3.UP), look_target + base_off)
 		dcam.make_current()
+
+		var beam_mat := StandardMaterial3D.new()
+		beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		beam_mat.albedo_color = Color(0.32, 0.85, 1.0, 0.36)
 		var ring := MeshInstance3D.new()
 		var rm := CylinderMesh.new()
-		rm.top_radius = 0.72
-		rm.bottom_radius = 0.72
-		rm.height = 2.0
+		rm.top_radius = 0.82
+		rm.bottom_radius = 0.82
+		rm.height = 4.5
 		rm.cap_top = false
 		rm.cap_bottom = false
 		ring.mesh = rm
-		var rmat := StandardMaterial3D.new()
-		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		rmat.albedo_color = Color(0.35, 0.85, 1.0, 0.55)
-		ring.material_override = rmat
-		ring.global_position = player.global_position + Vector3(0, 1.0, 0)
+		ring.material_override = beam_mat
+		ring.global_position = player.global_position + Vector3(0, 2.2, 0)
 		add_child(ring)
+
+		var core := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.24
+		cm.bottom_radius = 0.34
+		cm.height = 5.0
+		cm.cap_top = false
+		cm.cap_bottom = false
+		core.mesh = cm
+		var cmat := beam_mat.duplicate() as StandardMaterial3D
+		cmat.albedo_color = Color(0.75, 0.96, 1.0, 0.55)
+		core.material_override = cmat
+		core.global_position = player.global_position + Vector3(0, 2.4, 0)
+		add_child(core)
+
+		var motes := CPUParticles3D.new()
+		motes.mesh = Look.ball(0.035)
+		motes.material_override = cmat
+		motes.amount = 28
+		motes.lifetime = 0.9
+		motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+		motes.emission_ring_radius = 0.72
+		motes.emission_ring_inner_radius = 0.25
+		motes.emission_ring_height = 0.4
+		motes.direction = Vector3.UP
+		motes.spread = 8.0
+		motes.gravity = Vector3(0, 2.6, 0)
+		motes.initial_velocity_min = 1.4
+		motes.initial_velocity_max = 2.6
+		motes.global_position = player.global_position + Vector3(0, 0.2, 0)
+		add_child(motes)
+
 		var body_node: Node3D = player._body
 		var start_y := body_node.position.y
 		var start_rot := body_node.rotation.y
 		var tw := create_tween().set_ignore_time_scale(true)
 		tw.set_parallel(true)
-		tw.tween_property(body_node, ^"position:y", start_y + 0.95, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.75, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(body_node, ^"position:y", start_y + 1.05, 0.60).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.85, 0.60).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_method(func(a: float) -> void:
+			if is_instance_valid(dcam):
+				var ppos := look_target + Vector3(0, a * 0.65, 0)
+				var cpos := look_target + base_off.rotated(Vector3.UP, a * 0.45) + Vector3(0, a * 0.4, 0)
+				dcam.global_transform = Transform3D(Basis.looking_at(ppos - cpos, Vector3.UP), cpos), 0.0, 1.0, 0.60).set_trans(Tween.TRANS_SINE)
 		tw.set_parallel(false)
 		tw.chain().tween_callback(func() -> void:
-			Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth, 0.50, 0.6))
+			Sfx.play(&"blink", -2.0, 0.75)
+			Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth, 0.55, 0.6))
 		tw.set_parallel(true)
-		tw.tween_property(body_node, ^"position:y", start_y - 2.0, 0.50).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.75 + TAU * 3.5, 0.50).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw.tween_property(ring, ^"scale", Vector3(0.25, 1.5, 0.25), 0.50)
-		tw.tween_property(rmat, ^"albedo_color:a", 0.0, 0.50)
+		tw.tween_property(body_node, ^"position:y", start_y - 2.4, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.85 + TAU * 4.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(dcam, ^"fov", 38.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(ring, ^"scale", Vector3(0.22, 1.6, 0.22), 0.55)
+		tw.tween_property(core, ^"scale", Vector3(0.15, 1.8, 0.15), 0.55)
+		tw.tween_property(beam_mat, ^"albedo_color:a", 0.0, 0.55)
+		tw.tween_property(cmat, ^"albedo_color:a", 0.0, 0.55)
 	else:
 		Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth)

@@ -88,6 +88,8 @@ func _process(delta: float) -> void:
 	# 2: where to go
 	if Run.coached.has(&"move") and p.global_position.distance_to(_start_pos) > 3.0:
 		_teach(&"goal", "Find the teal beam: the stairs down.", 8.0)
+	if Run.tutorial and Run.coached.has(&"goal"):
+		_teach(&"help_key", "Press [H] anytime for Help & Controls.", 6.0, [KEY_H])
 	# 3: first enemy in sight
 	var near_foe: Monster = null
 	var winding: Monster = null

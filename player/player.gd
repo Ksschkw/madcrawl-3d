@@ -1353,11 +1353,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				if focus and is_instance_valid(focus) and focus.has_method(&"steal"):
 					focus.call(&"steal", self)
 					get_viewport().set_input_as_handled()
-			KEY_H:
+			KEY_U:
 				var corpse := nearest_corpse()
 				if corpse != null:
 					corpse.interact(self)
 					get_viewport().set_input_as_handled()
+
+
+func in_combat() -> bool:
+	if _combat_t > 0.0:
+		return true
+	if world == null or not world.get(&"creatures"):
+		return false
+	for c: Creature in world.creatures:
+		if c is Monster and c.alive() and c.state != Creature.S.SLEEP and _flat_to(c).length() < 8.0:
+			return true
+	return false
 
 
 func nearest_corpse() -> Monster:
@@ -1605,7 +1616,7 @@ func _physics_process(delta: float) -> void:
 				_heavy_t = 0.0
 			elif _heavy_charging:
 				_heavy_t += delta
-				if _heavy_t >= 0.34 and _swing_cd <= 0.0:
+				if _heavy_t >= 0.28 and _swing_cd <= 0.0:
 					_heavy_charging = false
 					_attack(&"heavy")
 	elif _heavy_charging:
@@ -2028,6 +2039,8 @@ func _attack(forced_slot: StringName = &"") -> void:
 		var dmg := (float(w.dmg) + enchant_bonus) * 0.80 * randf_range(0.9, 1.15) * statuses.mod(&"dmg_out") * float(pen.dmg_mult) * float(sl.get("dmg", 1.0))
 		if xp_sys:
 			dmg *= xp_sys.skill_mult(&"melee_dmg")
+			if slot_name == &"light_3":
+				dmg *= 1.20
 			if slot_name == &"jump":
 				dmg *= xp_sys.skill_mult(&"jump_dmg")
 			if world and world.map and Rules.is_water_tile(world.map, world.map.cell_of(global_position)):
@@ -2121,16 +2134,19 @@ func _attack(forced_slot: StringName = &"") -> void:
 		Sfx.at(&"punch", global_position + fwd, 2.0 if crit_hit else 0.0, 0.72 if crit_hit else (0.8 + float(w.cd) * 0.3))
 		world.noise(global_position, 14.0 if (w_stack and w_stack.runic == &"noisy") else 9.0)
 		var freeze_t := 0.065 + float(w.dmg) * 0.009 + (0.14 if crit_hit else (0.09 if is_combo_end else 0.0))
-		world.hitstop(freeze_t)
+		world.hitstop(maxf(freeze_t, 0.11 if crit_hit else 0.045))
+		_shake = maxf(_shake, 0.42 if crit_hit else 0.20)
+		kick_fov(7.0 if crit_hit else 3.2)
 		if victims.size() > 0:
 			statuses.event(&"attack_landed")
 			var to_t := _flat_to(victims[0])
 			var lunge := clampf(float(sl.get("lunge", 0.35)), -0.3, 0.9)
 			if lunge < 0.0:
-				move_and_collide(-fwd * absf(lunge))
+				velocity -= fwd * absf(lunge) * 10.0
 			else:
 				var step := clampf(to_t.length() - victims[0].hit_radius - 1.1, 0.0, lunge)
-				move_and_collide(to_t.normalized() * step)
+				if step > 0.02:
+					velocity += to_t.normalized() * clampf(step * 12.0, 2.0, 8.5)
 	else:
 		Sfx.play(&"jump", -6.0, 0.7 + float(w.cd) * 0.2)
 

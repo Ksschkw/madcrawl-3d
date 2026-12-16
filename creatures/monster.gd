@@ -1247,7 +1247,7 @@ func _physics_process(delta: float) -> void:
 	_settle(delta)
 	if state == S.DEAD and _examine_tag != null and is_instance_valid(_examine_tag):
 		var p: Player = world.player if world and world.get(&"player") else null
-		var show_tag: bool = p != null and is_instance_valid(p) and p.hp > 0.0 and (_parts == null or _parts.visible) \
+		var show_tag: bool = p != null and is_instance_valid(p) and p.hp > 0.0 and not p.in_combat() and (_parts == null or _parts.visible) \
 			and not SpellCircle.showing() and not DeathFlow.active and not CompareCard.open_now \
 			and _flat_dist(p.global_position) <= interact_reach
 		_examine_tag.visible = show_tag
@@ -2153,7 +2153,7 @@ func _ensure_examine_tag() -> void:
 	if _examine_tag != null and is_instance_valid(_examine_tag):
 		return
 	_examine_tag = Label3D.new()
-	_examine_tag.text = "[H] Examine"
+	_examine_tag.text = "[U] Examine"
 	_examine_tag.font = GameTheme.body(800)
 	_examine_tag.font_size = 28
 	_examine_tag.pixel_size = 0.0016
@@ -2207,7 +2207,9 @@ func _examine_body(p: Player) -> void:
 	to_p.y = 0.0
 	var dir := to_p.normalized() if to_p.length() > 0.1 else Vector3.BACK
 	var goal_pos := look_at + dir * 2.1 + Vector3(0.0, 1.15, 0.0)
-	var goal_tf := Transform3D(Basis.looking_at(look_at - goal_pos, Vector3.UP), goal_pos)
+	var right_vec := dir.cross(Vector3.UP).normalized()
+	var aim_pos := look_at + right_vec * 0.45
+	var goal_tf := Transform3D(Basis.looking_at(aim_pos - goal_pos, Vector3.UP), goal_pos)
 
 	var cam := Camera3D.new()
 	cam.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -2222,87 +2224,103 @@ func _examine_body(p: Player) -> void:
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	p.world.add_child(ui)
 
-	var panel := PanelContainer.new()
-	panel.theme = GameTheme.make()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.045, 0.065, 0.96)
-	sb.border_color = MapArt.BRASS
-	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(12)
-	sb.content_margin_left = 28
-	sb.content_margin_right = 28
-	sb.content_margin_top = 22
-	sb.content_margin_bottom = 22
-	panel.add_theme_stylebox_override(&"panel", sb)
-	panel.custom_minimum_size = Vector2(560, 0)
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override(&"separation", 12)
-	panel.add_child(box)
+	var view := p.get_viewport().get_visible_rect().size
+	var sheet := DeathFlow.Parchment.new()
+	sheet.size = Vector2(minf(470.0, view.x * 0.46), minf(470.0, view.y - 60.0))
+	var goal_x := view.x - sheet.size.x - 42.0
+	sheet.position = Vector2(view.x + 40.0, (view.y - sheet.size.y) * 0.5)
+	sheet.pivot_offset = sheet.size * 0.5
+	sheet.rotation = deg_to_rad(-1.8)
+	ui.add_child(sheet)
 
-	var title := GameTheme.label(display_name.to_upper(), &"Title30", true)
-	title.add_theme_color_override(&"font_color", GameTheme.TORCH)
+	var box := VBoxContainer.new()
+	box.position = Vector2(44, 34)
+	box.size = Vector2(sheet.size.x - 88, sheet.size.y - 68)
+	box.add_theme_constant_override(&"separation", 8)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(box)
+
+	var title := Label.new()
+	title.text = display_name.to_upper()
+	title.add_theme_font_override(&"font", GameTheme.TITLE)
+	title.add_theme_font_size_override(&"font_size", 32)
+	title.add_theme_color_override(&"font_color", DeathFlow.INK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
 	var sp_name := String(_def.get("name", String(kind).replace("_", " ").capitalize()))
-	var sub := GameTheme.label("%s  •  Slain" % sp_name, &"Small", true)
-	sub.add_theme_color_override(&"font_color", Color("c8bca0"))
+	var sub := Label.new()
+	sub.text = "%s  •  Slain" % sp_name
+	sub.add_theme_font_override(&"font", GameTheme.LORE)
+	sub.add_theme_font_size_override(&"font_size", 21)
+	sub.add_theme_color_override(&"font_color", Color(DeathFlow.INK, 0.72))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 
-	var death_box := PanelContainer.new()
-	var dsb := StyleBoxFlat.new()
-	dsb.bg_color = Color(0.12, 0.06, 0.07, 0.92)
-	dsb.border_color = Color("b84c3c")
-	dsb.set_border_width_all(2)
-	dsb.set_corner_radius_all(8)
-	dsb.content_margin_left = 18
-	dsb.content_margin_right = 18
-	dsb.content_margin_top = 12
-	dsb.content_margin_bottom = 12
-	death_box.add_theme_stylebox_override(&"panel", dsb)
-	var dcol := VBoxContainer.new()
-	dcol.add_theme_constant_override(&"separation", 6)
-	death_box.add_child(dcol)
+	var rule1 := DeathFlow.Rule.new()
+	rule1.custom_minimum_size = Vector2(0, 22)
+	box.add_child(rule1)
 
-	var cod_hdr := GameTheme.label("CAUSE OF DEATH", &"Small", true)
-	cod_hdr.add_theme_color_override(&"font_color", Color("ff8e72"))
-	dcol.add_child(cod_hdr)
+	var cod_hdr := Label.new()
+	cod_hdr.text = "CAUSE OF DEATH"
+	cod_hdr.add_theme_font_override(&"font", GameTheme.body(800))
+	cod_hdr.add_theme_font_size_override(&"font_size", 16)
+	cod_hdr.add_theme_color_override(&"font_color", DeathFlow.RED)
+	box.add_child(cod_hdr)
 
 	var blow_desc := "thrown %s" % String(_last_hit_kind) if _last_hit_thrown else String(_last_hit_kind)
 	var killer_txt := _killed_by_name if _killed_by_name != "" else "the dungeon"
-	var fatal := GameTheme.label("Felled by %s (%s)" % [killer_txt, blow_desc], &"Body24", true)
-	fatal.add_theme_color_override(&"font_color", Color("ffe8c2"))
-	dcol.add_child(fatal)
+	var fatal := Label.new()
+	fatal.text = "Felled by %s (%s)" % [killer_txt, blow_desc]
+	fatal.add_theme_font_override(&"font", GameTheme.body(800))
+	fatal.add_theme_font_size_override(&"font_size", 21)
+	fatal.add_theme_color_override(&"font_color", DeathFlow.INK)
+	fatal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(fatal)
 
 	var clue_full := _corpse_clue if _corpse_clue != "" else _build_corpse_clue()
 	var parts := clue_full.split("\n\n", false, 1)
-	var wounds := GameTheme.label(parts[0], &"Small", true)
+	var wounds := Label.new()
+	wounds.text = parts[0]
+	wounds.add_theme_font_override(&"font", GameTheme.LORE)
+	wounds.add_theme_font_size_override(&"font_size", 20)
+	wounds.add_theme_color_override(&"font_color", Color(DeathFlow.INK, 0.9))
 	wounds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	wounds.add_theme_color_override(&"font_color", Color("e4d6b8"))
-	dcol.add_child(wounds)
+	box.add_child(wounds)
 
 	if not _death_statuses.is_empty():
-		var aff := GameTheme.label("Afflictions at death: " + ", ".join(_death_statuses), &"Small", true)
-		aff.add_theme_color_override(&"font_color", Color("d8a0ff"))
-		dcol.add_child(aff)
-	box.add_child(death_box)
+		var aff := Label.new()
+		aff.text = "Afflictions: " + ", ".join(_death_statuses)
+		aff.add_theme_font_override(&"font", GameTheme.body(700))
+		aff.add_theme_font_size_override(&"font_size", 16)
+		aff.add_theme_color_override(&"font_color", Color("5e2366"))
+		aff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(aff)
 
 	if parts.size() > 1 and parts[1].strip_edges() != "":
-		var lore_lbl := GameTheme.label(parts[1], &"Small", true)
+		var rule2 := DeathFlow.Rule.new()
+		rule2.custom_minimum_size = Vector2(0, 18)
+		box.add_child(rule2)
+		var lore_lbl := Label.new()
+		lore_lbl.text = parts[1]
+		lore_lbl.add_theme_font_override(&"font", GameTheme.LORE)
+		lore_lbl.add_theme_font_size_override(&"font_size", 19)
+		lore_lbl.add_theme_color_override(&"font_color", Color(DeathFlow.INK, 0.78))
 		lore_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lore_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lore_lbl.add_theme_color_override(&"font_color", Color("b8aa8e"))
 		box.add_child(lore_lbl)
 
-	var close_btn := Button.new()
-	close_btn.text = "[H / Esc / Enter] Close"
-	close_btn.focus_mode = Control.FOCUS_NONE
-	box.add_child(close_btn)
-	ui.add_child(panel)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(spacer)
+
+	var foot := Label.new()
+	foot.text = "[U / Esc / Enter] Close"
+	foot.add_theme_font_override(&"font", GameTheme.body(800))
+	foot.add_theme_font_size_override(&"font_size", 16)
+	foot.add_theme_color_override(&"font_color", Color(DeathFlow.INK, 0.65))
+	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(foot)
 
 	var closer := _CorpseCloser.new()
 	closer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -2314,8 +2332,10 @@ func _examine_body(p: Player) -> void:
 		if is_instance_valid(ui):
 			ui.queue_free()
 		tree.paused = false
-	close_btn.pressed.connect(closer.on_close)
 	ui.add_child(closer)
+
+	var stw := sheet.create_tween().set_ignore_time_scale(true)
+	stw.tween_property(sheet, ^"position:x", goal_x, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	var tw := cam.create_tween().set_ignore_time_scale(true)
 	tw.tween_method(func(k: float) -> void:
@@ -2325,10 +2345,17 @@ func _examine_body(p: Player) -> void:
 
 class _CorpseCloser extends Node:
 	var on_close: Callable
+	var _opened_ms := 0
 
-	func _unhandled_input(event: InputEvent) -> void:
+	func _ready() -> void:
+		_opened_ms = Time.get_ticks_msec()
+
+	func _input(event: InputEvent) -> void:
+		if Time.get_ticks_msec() - _opened_ms < 140:
+			return
 		if event is InputEventKey and event.pressed and not event.echo:
-			if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_H]:
+			var k := event as InputEventKey
+			if k.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_U] or k.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_U]:
 				get_viewport().set_input_as_handled()
 				if on_close.is_valid():
 					on_close.call()
