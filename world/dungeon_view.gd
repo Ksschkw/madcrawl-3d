@@ -174,6 +174,13 @@ func _process(delta: float) -> void:
 		flicker_lights.clear()
 		for n in get_tree().get_nodes_in_group(&"flicker"):
 			flicker_lights.append(n as OmniLight3D)
+		var world_node := get_parent()
+		if map != null and world_node != null and world_node.get(&"sim") != null:
+			for wt in get_tree().get_nodes_in_group(&"wall_torches"):
+				if is_instance_valid(wt):
+					var c := map.cell_of((wt as Node3D).global_position)
+					if world_node.sim.gas_at(c) > 0.14 or world_node.sim.surface_at(c) in [&"oil", &"web"]:
+						world_node.sim.ignite(c, 3)
 	for i in flicker_lights.size():
 		var l := flicker_lights[i]
 		if is_instance_valid(l):
@@ -485,15 +492,21 @@ func _plan_torches() -> void:
 			if n.length() < 0.3:
 				continue
 			n = n.normalized()
-			var s := Props.sconce()
-			s.position = hit[0] + n * 0.06
+			var wt := WallTorch.new()
+			wt.view = self
+			wt.position = hit[0] + n * 0.06
 			# -Z away from the room, so the sconce's +Z faces into it
-			s.basis = Basis.looking_at(-n, Vector3.UP)
-			add_child(s)
-			decor.append(s)
+			wt.basis = Basis.looking_at(-n, Vector3.UP)
+			var s := Props.sconce()
+			wt.add_child(s)
+			wt.add_to_group(&"interact")
+			wt.add_to_group(&"wall_torches")
+			add_child(wt)
+			decor.append(wt)
 			for l: OmniLight3D in s.find_children("*", "OmniLight3D", true, false):
 				l.set_meta(&"base", l.light_energy)
 				flicker_lights.append(l)
+				wt.lights.append(l)
 
 
 func _build_fires() -> void:
@@ -516,6 +529,24 @@ func _build_fires() -> void:
 		l.add_to_group(&"flicker")
 		add_child(l)
 		decor.append(l)
+
+
+class WallTorch extends Node3D:
+	var view: DungeonView
+	var interact_reach := 2.8
+	var lights: Array[OmniLight3D] = []
+
+	func prompt(_p: Player) -> String:
+		return "[E] take torch"
+
+	func interact(p: Player) -> void:
+		if view:
+			for l in lights:
+				view.flicker_lights.erase(l)
+			view.decor.erase(self)
+		p.hold(Props.torch(true))
+		Sfx.play(&"ui_pick", -2.0, 1.1)
+		queue_free()
 
 
 func _build_shafts() -> void:

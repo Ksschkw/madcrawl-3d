@@ -22,6 +22,7 @@ const MAX_RATS := 220
 const MAX_BOLTS := 30
 const LICHEN_CAP := 60
 const FIRE_LIGHTS := 4
+var witchfire_cells := {}
 const DIRS: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
 var map: DungeonMap
@@ -81,7 +82,7 @@ func setup(m: DungeonMap, v: DungeonView) -> void:
 		gas[m.idx(s)] = 1.0
 		gas_kind[m.idx(s)] = gas_ids.find(&"methane")
 		_mark_gas(s)
-	_flames = _mm(_quad(Vector2(1.5, 2.0)), Look.flame(), MAX_FLAMES)
+	_flames = _mm(_quad(Vector2(1.5, 2.0)), Look.flame(), MAX_FLAMES, true)
 	var gm := ShaderMaterial.new()
 	gm.shader = GAS_SHADER
 	_puffs = _mm(_quad(Vector2(2.2, 2.2)), gm, MAX_PUFFS, true)
@@ -231,11 +232,14 @@ func ignite(c: Vector2i, strength := 2) -> void:
 		_eat_gas(c)
 		return
 	var on := surface_at(c)
-	if Rules.is_water_tile(map, c) or on == &"water" or on == &"deep_water":
+	var allow_witch: bool = world != null and world.get(&"player") != null and world.player.get(&"xp_sys") != null and bool(world.player.xp_sys.has_flag(&"greek_fire"))
+	if not allow_witch and (Rules.is_water_tile(map, c) or on == &"water" or on == &"deep_water"):
 		add_gas(c, &"steam", 0.5)
 		if on == &"water":
 			_set_surface(i, c, 0, 0.0)
 		return
+	if allow_witch:
+		witchfire_cells[i] = true
 	if on == &"ice" or Rules.is_tile(t, &"ICE"):
 		Rules.melt_ice(self, c)
 		return
@@ -360,13 +364,15 @@ func freeze_cell(c: Vector2i) -> void:
 		var kept: StringName = surface_item.get(i, &"healing" if on == &"healing" else &"")
 		if kept != &"":
 			surface_item[i] = kept
-		add_surface(c, &"ice")
+		add_surface(c, &"ice", 180.0 if Rules.is_water_tile(map, c) else 90.0)
 		if kept != &"":
 			surface_item[i] = kept
 
 
 func conducts(c: Vector2i) -> bool:
-	return map.inside(c) and (Rules.is_water_tile(map, c) or SubstanceData.SURFACE[surface_at(c)].get("conducts", false))
+	if not map.inside(c) or surface_at(c) == &"ice":
+		return false
+	return Rules.is_water_tile(map, c) or SubstanceData.SURFACE[surface_at(c)].get("conducts", false)
 
 
 ## Lightning runs through connected water and shocks everyone standing in it.
@@ -809,6 +815,7 @@ func _actors_step() -> void:
 			_drown_acc.erase(aid)
 			if fire[i] > 0 and not flying:
 				st.add(&"burning")
+		var para_charge := float(a.get_meta(&"paralysis_charge", 0.0))
 		if gas[i] > 0.15 and not (a is Player and Runics.wards(a as Player, &"respiration", "CLEAN AIR")):
 			var g_name := gas_kind_at(c)
 			if g_name == &"potion_mist":
@@ -817,8 +824,25 @@ func _actors_step() -> void:
 					p_acc -= 1.0
 					_apply_potion_effects(a, gas_item.get(i, &"brew"), 0.3)
 				_potion_tick_acc[aid] = p_acc
+			elif g_name == &"paralysis":
+				var rate := clampf(gas[i], 0.15, 1.5) * 1.45 * dt
+				para_charge = minf(1.0, para_charge + rate)
+				if para_charge >= 1.0:
+					para_charge = 0.0
+					st.add(&"paralysed", 2.4, 1)
+				else:
+					if para_charge > 0.15:
+						st.add(&"slowed", 0.35)
+					if a is Player and para_charge > 0.2 and not a.has_meta(&"para_warned"):
+						a.set_meta(&"para_warned", true)
+						a.said.emit("Your limbs stiffen in the paralysis gas!")
 			else:
 				_touch(a, SubstanceData.GAS[g_name])
+		else:
+			para_charge = maxf(0.0, para_charge - dt * 0.55)
+			if para_charge <= 0.05 and a.has_meta(&"para_warned"):
+				a.remove_meta(&"para_warned")
+		a.set_meta(&"paralysis_charge", para_charge)
 		Rules.check_invisible_reveal(a, self, c)
 		var on := surface_at(c)
 		if not flying and not levitating:
@@ -946,6 +970,7 @@ func _draw() -> void:
 		var off := Vector3(float(h % 71) / 100.0 - 0.35, -0.05, float((h / 71) % 71) / 100.0 - 0.35)
 		var s := (0.8 + float(h % 53) / 100.0) * (0.65 + heat * 0.45)
 		_flames.set_instance_transform(n, Transform3D(Basis.from_scale(Vector3(s, s * 1.2, s)), map.world_of(c) + off))
+		_flames.set_instance_color(n, Color(0.68, 0.22, 1.0) if witchfire_cells.has(i) else Color.WHITE)
 		_flames.set_instance_custom_data(n, Color(float(cam_seed) * 0.13, heat, 0, 0))
 		cam_seed += 1
 		n += 1
@@ -1044,6 +1069,7 @@ func _place_lights(delta: float) -> void:
 			if not l.visible:
 				l.position = target
 			l.visible = true
+			l.light_color = Color(0.72, 0.24, 1.0) if witchfire_cells.has(map.idx(picks[i])) else Color("ff923a")
 			l.position = l.position.lerp(target, minf(1.0, delta * 4.0))
 			l.light_energy = move_toward(l.light_energy, 2.2 + sin(Time.get_ticks_msec() * 0.02 + i) * 0.4, delta * 6.0)
 		else:

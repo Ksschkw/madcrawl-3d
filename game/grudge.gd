@@ -55,9 +55,17 @@ static func record_habit(kind: StringName, delta := 1) -> void:
 	Profile.data["habits"] = h
 
 
-static func record_killer(killer: Node3D, depth: int, stolen_weapon: StringName = &"") -> Dictionary:
+static func _is_intelligent(m: Monster) -> bool:
+	if m == null:
+		return false
+	if m.faction in [&"beast", &"construct"]:
+		return false
+	return m.kind not in [&"rat", &"bloat", &"spider", &"bat", &"ooze", &"slime", &"wisp", &"killer_bee", &"salamander", &"clockwork_hound"]
+
+
+static func record_killer(killer: Node3D, depth: int, stolen_weapon: StringName = &"", chance := 1.0) -> Dictionary:
 	last_promotion = {}
-	if killer == null or not (killer is Monster):
+	if killer == null or not (killer is Monster) or not (killer as Monster).alive():
 		return {}
 	var m := killer as Monster
 	if m.kind in BOSS_KINDS:
@@ -72,13 +80,17 @@ static func record_killer(killer: Node3D, depth: int, stolen_weapon: StringName 
 			Profile.save()
 			return existing
 
+	if randf() > chance:
+		last_promotion = {}
+		return {}
+
 	var list := roster()
 	var id := "nem_%d_%d" % [Time.get_unix_time_from_system(), list.size() + 1]
 	var tkeys := TraitsData.TRAITS.keys()
 	var trait_id: StringName = tkeys[randi() % tkeys.size()]
 	var pool := TraitsData.NAMES_OGRE if &"ogre" in String(m.kind) else (TraitsData.NAMES_BEAST if m.faction == &"beast" else TraitsData.NAMES_GOBLIN)
 	var base_name: String = pool[randi() % pool.size()]
-	var ep: String = TraitsData.TRAITS[trait_id].epithet
+	var ep: String = TraitsData.pick_suffix(m.kind, m.faction, TraitsData.TRAITS[trait_id].epithet) if randf() < 0.65 else TraitsData.TRAITS[trait_id].epithet
 	var full_name := "%s %s" % [base_name, ep]
 	var hab := top_habit()
 	var entry := {
@@ -92,7 +104,7 @@ static func record_killer(killer: Node3D, depth: int, stolen_weapon: StringName 
 		"alive": true,
 		"traits": [String(trait_id)],
 		"counters": [String(hab)],
-		"stolen": String(stolen_weapon) if stolen_weapon not in [&"", &"fists", &"club"] else "",
+		"stolen": String(stolen_weapon) if (_is_intelligent(m) and stolen_weapon not in [&"", &"fists", &"club"]) else "",
 		"fled": 0,
 		"scars": [],
 	}
@@ -123,6 +135,12 @@ static func promote(entry: Dictionary) -> void:
 	if not ctrs.has(hab):
 		ctrs.append(hab)
 	entry["counters"] = ctrs
+	var sp := StringName(String(entry.get("species", "")))
+	var fac := StringName(String(entry.get("faction", "")))
+	var base := String(entry.get("name", "?")).split(" ")[0]
+	var new_suf := TraitsData.pick_suffix(sp, fac, TraitsData.TRAITS[StringName(traits[traits.size() - 1])].epithet)
+	if r + 1 >= 1 and new_suf != "":
+		entry["name"] = "%s %s" % [base, new_suf]
 	last_promotion = {"id": String(entry.get("id", "")), "name": String(entry.get("name", "?")), "rank": r + 1, "rank_name": rank_title(r + 1), "new": false}
 	Bus.grudge_event.emit(r + 1, &"promoted")
 
@@ -221,6 +239,32 @@ static func apply_to_monster(m: Monster, entry: Dictionary) -> void:
 			m.set_meta(&"purse", int(tdef.gold_drop))
 		if tr == &"fireproof":
 			m.statuses.add(&"fire_immune", 999999.0)
-	if entry.get("stolen", "") != "":
-		m.set_meta(&"stolen_weapon", StringName(entry.stolen))
+		if tdef.has("scale"):
+			m.scale *= float(tdef.scale)
+	if _is_intelligent(m):
+		if entry.get("stolen", "") != "":
+			var sw := StringName(entry.stolen)
+			m.set_meta(&"stolen_weapon", sw)
+			if m.has_method(&"hold_stolen_weapon"):
+				m.hold_stolen_weapon(sw)
+		else:
+			var wrng := RandomNumberGenerator.new()
+			wrng.seed = hash(String(entry.id)) + r * 97 + 13
+			var wpool: Array[StringName] = [&"war_axe", &"mace", &"broadsword", &"flail", &"spear", &"axe"]
+			var sw2: StringName = wpool[wrng.randi() % wpool.size()]
+			m.set_meta(&"held_weapon_id", sw2)
+			m.set_meta(&"held_weapon_enchant", 1 + mini(r, 2))
+			var rpool: Array[StringName] = [&"flaming", &"chilling", &"venom", &"vampiric", &"force"]
+			m.set_meta(&"held_weapon_runic", rpool[wrng.randi() % rpool.size()])
+			if m.has_method(&"hold_stolen_weapon"):
+				m.hold_stolen_weapon(sw2)
+	else:
+		# Unintelligent beasts mutate visibly instead of wielding weapons
+		m.scale *= (1.16 + 0.08 * r)
+		m.set_meta(&"mutated", true)
+		var mut_col := Color(0.85, 0.25, 0.9, 0.36) if r > 0 else Color(0.95, 0.45, 0.18, 0.34)
+		Look.coat(m, true, &"mut_trait", mut_col)
 	m.set_meta(&"grudge_rank", r)
+	m.set_meta(&"named", true)
+	if m.has_method(&"show_nameplate"):
+		m.show_nameplate()

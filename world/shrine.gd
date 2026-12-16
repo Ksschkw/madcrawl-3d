@@ -104,7 +104,7 @@ func interact(p: Player) -> void:
 	if spell == null:
 		var panel := ShrinePanel.new(self, p)
 		spell = SpellCircle.new()
-		spell.setup(panel, Vector2i(760, 520), true, 0.08)
+		spell.setup(panel, Vector2i(760, 760), true, 0.08)
 		spell.free_mouse = true
 		p.cam.add_child(spell)
 	else:
@@ -170,10 +170,10 @@ class ShrinePanel extends PanelContainer:
 		theme = GameTheme.make()
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var pad := MarginContainer.new()
-		pad.add_theme_constant_override(&"margin_left", 28)
-		pad.add_theme_constant_override(&"margin_right", 28)
-		pad.add_theme_constant_override(&"margin_top", 22)
-		pad.add_theme_constant_override(&"margin_bottom", 22)
+		pad.add_theme_constant_override(&"margin_left", 120)
+		pad.add_theme_constant_override(&"margin_right", 120)
+		pad.add_theme_constant_override(&"margin_top", 115)
+		pad.add_theme_constant_override(&"margin_bottom", 115)
 		add_child(pad)
 		_box = VBoxContainer.new()
 		_box.add_theme_constant_override(&"separation", 12)
@@ -192,6 +192,7 @@ class ShrinePanel extends PanelContainer:
 		if not shrine.prayed:
 			var sub := GameTheme.label("Choose one blessing (keys 1-3 or click):", &"Body18")
 			sub.modulate = Color(0.86, 0.82, 0.72)
+			sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_box.add_child(sub)
 			for i in shrine.boons.size():
 				var bid := shrine.boons[i]
@@ -199,6 +200,7 @@ class ShrinePanel extends PanelContainer:
 				var btn := Button.new()
 				btn.text = "[%d] %s — %s" % [i + 1, d.get("name", bid), d.get("note", "")]
 				btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				btn.pressed.connect(func() -> void:
 					shrine.take_boon(player, i)
 					shrine.spell.close())
@@ -209,6 +211,7 @@ class ShrinePanel extends PanelContainer:
 		if charm != null and not shrine.offered:
 			var ob := Button.new()
 			ob.text = "[O] Offer %s for greater blessings" % Run.display_name(charm)
+			ob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			ob.pressed.connect(func() -> void:
 				shrine.offer_charm(player)
 				refresh())
@@ -216,6 +219,7 @@ class ShrinePanel extends PanelContainer:
 		if player.xp_sys and player.xp_sys.level > 1:
 			var rb := Button.new()
 			rb.text = "[R] Wash Memories clean (30 gold) — you have %d gold" % player.gold
+			rb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			rb.disabled = player.gold < 30
 			rb.pressed.connect(func() -> void:
 				shrine.respec_memories(player)

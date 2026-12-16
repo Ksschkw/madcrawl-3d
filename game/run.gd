@@ -27,18 +27,20 @@ var won := false
 var fresh := true             ## no coaching has been given yet in this run
 var boss_dead := false
 var coached := {}             ## tutorial steps already shown, kept across floors
+var tutorial := false
 var statuses := {}            ## status id -> {t, stacks}, carried down the stairs
 var bags := {}                ## name -> Bag, one deck each for the whole run
 var appearance := {}          ## id -> disguised name for potions, scrolls, wands
 var known := {}               ## id -> true for identified kinds
 var boons: Array = []         ## active shrine boon ids for this run
+var charm_cooldowns := {}     ## charm id -> floors left before usable again
 var identified_pairs := {}    ## potion id -> [id_a, id_b] Archivist's notes pair
 var xp_data: Dictionary = {}  ## serialized XpSystem state
 
 ## what survives a closed tab; read once, then deleted (strict permadeath)
 const SAVED := [&"run_seed", &"depth", &"weapon_id", &"armor_id", &"hp", &"max_hp", &"gold", &"carried",
 	&"equipped", &"strength", &"next_uid", &"quick", &"keys", &"kills", &"smashed", &"seconds", &"boss_dead", &"coached",
-	&"appearance", &"known", &"boons", &"identified_pairs", &"xp_data"]
+	&"appearance", &"known", &"boons", &"charm_cooldowns", &"identified_pairs", &"xp_data"]
 var snapshot_path := "user://run.json"
 var resumed := false          ## this floor came from the file: do not write it again
 
@@ -65,8 +67,10 @@ func new_run(seed_value := -1) -> void:
 	won = false
 	boss_dead = false
 	coached = {}
+	tutorial = false
 	statuses = {}
 	boons = []
+	charm_cooldowns = {}
 	xp_data = {}
 	_init_appearances()
 	make_bags()
@@ -170,6 +174,7 @@ func _init_appearances() -> void:
 	_shuffle_with(mats, rng)
 	var wi := 0
 	for id: StringName in Defs.ids_of(&"wand"):
+		known[id] = true
 		var mat: String = mats[wi % mats.size()]
 		wi += 1
 		appearance[id] = "%s wand" % mat
@@ -218,13 +223,17 @@ func display_name(s: ItemStack) -> String:
 	var def := s.def()
 	var cat: StringName = def.get("cat", &"")
 	var kind_known := is_known(s.id)
-	var name: String = String(def.get("name", String(s.id).capitalize())) if kind_known else String(appearance.get(s.id, def.get("name", String(s.id))))
+	var fallback := String(s.id).replace("_", " ").capitalize()
+	var base_name := String(def.get("name", fallback))
+	if base_name == "":
+		base_name = fallback
+	var name: String = base_name if kind_known else String(appearance.get(s.id, base_name))
 	if cat == &"wand" and s.affix != &"" and Defs.wand_affixes.has(s.affix):
 		name = "%s %s" % [Defs.wand_affixes[s.affix].name, name]
 	if s.enchant != 0:
-		name = ("%+d %s" % [s.enchant, name]) if s.known else "+?? " + name
+		name = ("%+d %s" % [s.enchant, name]) if s.known else "%s (+?)" % name
 	if s.runic != &"" and not s.runic_known:
-		name += " of ???"
+		name += " (unknown)"
 	if s.runic != &"" and s.runic_known:
 		var rdef: Dictionary = Defs.weapon_runics.get(s.runic, Defs.armour_runics.get(s.runic, {}))
 		if s.runic == &"slaying":
@@ -398,7 +407,7 @@ func give_to(p: Player) -> void:
 	p.keys = keys
 	p.statuses.active.clear()
 	p.strength = strength
-	p.pack.slots = 6 + strength
+	p.pack.slots = 20 + strength
 	p.pack.load_array(carried, next_uid)
 	p.equipped = equipped.duplicate()
 	p.quick.assign(quick)

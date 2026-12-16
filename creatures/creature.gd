@@ -902,7 +902,7 @@ func _fly(delta: float) -> void:
 		if nc.y != c.y:
 			velocity.z = -velocity.z * 0.45
 		if velocity.length() > 5.0:
-			hp -= 1.0
+			hurt(maxf(2.0, velocity.length() * 0.45), &"blunt", null)
 			world.bonk(global_position, self)
 		next = global_position + velocity * delta
 		if not world.map.walkable(world.map.cell_of(next)):
@@ -935,6 +935,7 @@ func _fly(delta: float) -> void:
 			if d_b < 1.0:
 				_fly_hits[b.get_instance_id()] = true
 				b.take_hit(velocity.length() * 0.8, self, velocity)
+				hurt(maxf(1.5, velocity.length() * 0.25), &"blunt", null)
 				velocity *= 0.6
 	if velocity.length() > 4.0 and world.view and world.view.sharp_at(next + Vector3.UP * 0.5) and not _fly_hits.has(&"sharp"):
 		# knocked onto a point

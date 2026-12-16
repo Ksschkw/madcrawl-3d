@@ -10,6 +10,10 @@ var _cool := 3.0
 var _obj_t := 0.0
 var _start_pos := Vector3.ZERO
 var _slips := 0
+var _wait_keys: Array = []
+var _wait_mouse: int = 0
+var _wait_slow := false
+var _active_key: StringName = &""
 
 
 func setup(w: Node) -> void:
@@ -20,12 +24,44 @@ func setup(w: Node) -> void:
 			_slips += 1)
 
 
-func _teach(key: StringName, text: String, seconds := 7.0) -> bool:
-	if Run.coached.has(key) or _cool > 0.0:
+func _input(event: InputEvent) -> void:
+	if not _wait_slow:
+		return
+	var matched := false
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k := (event as InputEventKey).physical_keycode
+		if _wait_keys.is_empty() or k in _wait_keys or k == KEY_ESCAPE:
+			matched = true
+	elif event is InputEventMouseButton and event.pressed and _wait_mouse > 0:
+		if (event as InputEventMouseButton).button_index == _wait_mouse:
+			matched = true
+	if matched:
+		_release_slow()
+
+
+func _release_slow() -> void:
+	if not _wait_slow:
+		return
+	_wait_slow = false
+	_wait_keys.clear()
+	_wait_mouse = 0
+	_active_key = &""
+	if world and world.hud:
+		world.hud.set_tutorial_slow(false)
+
+
+func _teach(key: StringName, text: String, seconds := 7.0, keys: Array = [], mouse_btn := 0) -> bool:
+	if Run.coached.has(key) or _cool > 0.0 or _wait_slow:
 		return false
 	Run.coached[key] = true
+	_active_key = key
 	world.hud.hint(text, seconds)
-	_cool = seconds + 1.5
+	_cool = 2.0 if Run.tutorial else (seconds + 1.5)
+	if Run.tutorial and (not keys.is_empty() or mouse_btn > 0):
+		_wait_keys = keys
+		_wait_mouse = mouse_btn
+		_wait_slow = true
+		world.hud.set_tutorial_slow(true)
 	return true
 
 
@@ -64,9 +100,23 @@ func _process(delta: float) -> void:
 		if c._windup > 0.0 and d < 9.0:
 			winding = c
 	if near_foe:
-		_teach(&"fight", "LEFT CLICK swings. Z locks on.", 8.0)
+		_teach(&"fight", "LEFT CLICK swings. Z locks on. RIGHT CLICK blocks.", 8.0, [KEY_Z], MOUSE_BUTTON_LEFT)
+	if _active_key == &"fire_roll" and not p.statuses.has(&"burning"):
+		_release_slow()
+		world.hud.hint("", 0.0)
+		_active_key = &""
+	if p.statuses.has(&"burning"):
+		_teach(&"fire_roll", "On fire! Roll [CTRL/C] or jump [SPACE] to put it out faster.", 7.0, [KEY_CTRL, KEY_C, KEY_SPACE])
+	if Run.tutorial and p.hp < p.max_hp * 0.5:
+		_teach(&"flee", "Low health! Hold SHIFT to sprint away or drink a brew [1-4].", 7.0, [KEY_SHIFT, KEY_1, KEY_2, KEY_3, KEY_4])
+	if Run.tutorial and Run.coached.has(&"loot") and p.pack.stacks.size() > 2:
+		_teach(&"radial", "Hold TAB for items & abilities. Press 1-4 over any to bind to hotkeys.", 8.0, [KEY_TAB])
+	if Run.tutorial and near_foe and p.pack.count(&"firebomb") + p.pack.count(&"darts") > 0:
+		_teach(&"throw", "Press T or use TAB -> Throw to hurl bombs & darts at enemies.", 8.0, [KEY_T, KEY_TAB])
+	if Time.get_ticks_msec() / 1000.0 - float(p.get_meta(&"ranged_hit_t", -99.0)) < 3.0:
+		_teach(&"ranged_throw", "Hit from afar! Try throwing a dart or bomb [T / TAB] or rolling.", 8.0, [KEY_T, KEY_TAB, KEY_CTRL])
 	if winding:
-		_teach(&"tell", "Red ! means a strike. CTRL or C rolls.", 8.0)
+		_teach(&"tell", "Red ! means a strike. CTRL or C rolls.", 8.0, [KEY_CTRL, KEY_C])
 	if _slips > 0:
 		_teach(&"slip", "Slipped it! Your next swing hits hard.", 8.0)
 	if p.target and p.target._recover > 0.0:

@@ -8,15 +8,16 @@ const FAMILIES := [
 	[3, [&"rat", &"bat", &"jackal", &"monkey"]],
 	[4, [&"goblin_archer", &"goblin_pyromaniac", &"goblin_shieldbearer", &"goblin_berserker", &"goblin_mystic", &"goblin_engineer"]],
 	[3, [&"ogreling", &"ogre", &"ogre_cook", &"ogre_shaman"]],
-	[3, [&"spitter", &"cave_spider", &"drowned_zombie", &"bloat", &"bog_monster"]],
+	[3, [&"spitter", &"cave_spider", &"acid_mound", &"centipede", &"drowned_zombie", &"bloat", &"bog_monster"]],
 	[3, [&"brass_sentry", &"clockwork_hound", &"gear_spider", &"repair_drone", &"lamplighter"]],
 ]
 const FROM_FLOOR := {
 	&"jackal": 1, &"monkey": 2, &"goblin": 2, &"goblin_archer": 2, &"spitter": 2, &"cave_spider": 2,
-	&"ogreling": 3, &"goblin_shieldbearer": 3, &"goblin_pyromaniac": 3, &"bloat": 3, &"skeleton": 3, &"drowned_zombie": 3,
-	&"goblin_berserker": 4, &"goblin_mystic": 4, &"goblin_engineer": 4, &"ogre": 4, &"bog_monster": 4,
-	&"goblin_warchief": 5, &"ogre_cook": 5, &"ogre_shaman": 5, &"stalker": 5, &"brass_sentry": 5, &"clockwork_hound": 5,
-	&"gear_spider": 6, &"repair_drone": 6, &"lamplighter": 7,
+	&"acid_mound": 2, &"centipede": 2, &"soldier_ant": 2, &"killer_bee": 2,
+	&"ogreling": 2, &"goblin_shieldbearer": 2, &"bloat": 2, &"goblin_pyromaniac": 3, &"skeleton": 3, &"drowned_zombie": 3,
+	&"goblin_berserker": 3, &"goblin_mystic": 3, &"goblin_engineer": 3, &"ogre": 3, &"brass_sentry": 3, &"bog_monster": 4,
+	&"cockatrice": 4, &"goblin_warchief": 4, &"ogre_cook": 4, &"ogre_shaman": 4, &"stalker": 4, &"clockwork_hound": 4,
+	&"gear_spider": 5, &"repair_drone": 5, &"lamplighter": 6,
 }
 const ALWAYS := [&"rat", &"bat"]
 

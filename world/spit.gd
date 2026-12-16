@@ -275,6 +275,9 @@ func _physics_process(dt: float) -> void:
 				vel = back.normalized() * vel.length() * 1.4
 				return
 			else:
+				var who := (shooter as Creature).display_name if is_instance_valid(shooter) and shooter is Creature else "Something"
+				var proj_name: String = {"spit": "acid spit", "arrow": "an arrow", "flask": "a firebomb", "bomb": "a bomb", "bolt": "a magic bolt", "shock": "a lightning bolt", "stew": "boiling stew"}.get(kind, "a thrown " + String(kind))
+				p.said.emit("%s hits you with %s!" % [who, proj_name])
 				p.take_hit(damage, shooter, vel.normalized() * push, dmg_kind)
 				_splash(true, [p])
 			return

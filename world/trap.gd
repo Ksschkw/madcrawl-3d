@@ -16,6 +16,8 @@ var _wait := 0.0
 var _t := 0.0
 var _on: Node3D            ## who is standing on it, so it does not fire every tick
 var _spent := false
+var _jaw_l: Node3D
+var _jaw_r: Node3D
 
 
 static func make(w: Node, at: Vector3, the_kind: StringName, is_revealed := true) -> Trap:
@@ -73,12 +75,17 @@ func _build() -> void:
 					Look.part(p, Look.ball(0.025), Props.IRON, Vector3(s, 0.08, -0.39 + i * 0.26))
 		&"jaws":
 			Look.part(p, Look.cyl(0.16, 0.16, 0.05, 10), Props.IRON, Vector3(0, 0.04, 0))
+			_jaw_l = Node3D.new()
+			_jaw_r = Node3D.new()
+			p.add_child(_jaw_l)
+			p.add_child(_jaw_r)
 			for s: float in [-1.0, 1.0]:
+				var jaw: Node3D = _jaw_l if s < 0.0 else _jaw_r
 				for i in 9:
 					var a := -1.25 + i * 0.3125
 					var at := Vector3(sin(a) * 0.46, 0.08, s * cos(a) * 0.42)
-					Look.part(p, Look.box(Vector3(0.17, 0.06, 0.07)), Props.IRON, at, Vector3(0, s * a, 0))
-					Look.part(p, Look.cone(0.04, 0.16), Color("c8ccd4"), at + Vector3(0, 0.1, 0), Vector3(-s * 0.25, 0, 0))
+					Look.part(jaw, Look.box(Vector3(0.17, 0.06, 0.07)), Props.IRON, at, Vector3(0, s * a, 0))
+					Look.part(jaw, Look.cone(0.04, 0.16), Color("c8ccd4"), at + Vector3(0, 0.1, 0), Vector3(-s * 0.25, 0, 0))
 		&"mine":
 			Look.part(p, Look.cyl(0.36, 0.42, 0.12, 12), Color("3a4034"), Vector3(0, 0.06, 0))
 			Look.part(p, Look.cyl(0.13, 0.16, 0.08, 10), Color("e0442a"), Vector3(0, 0.15, 0), Vector3.ZERO, 1.2)
@@ -321,6 +328,11 @@ func fire(who: Node3D) -> void:
 
 ## Everything that moves when it goes off: the plate sinks and springs.
 func _kick() -> void:
+	if is_instance_valid(_jaw_l) and is_instance_valid(_jaw_r):
+		var jtw := _art.create_tween().set_parallel()
+		jtw.tween_property(_jaw_l, ^"rotation:x", 1.12, 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		jtw.tween_property(_jaw_r, ^"rotation:x", -1.12, 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		Sfx.at(&"crate", global_position, 2.0, 1.45)
 	var tw := _art.create_tween()
 	tw.tween_property(_art, ^"position:y", -0.04, 0.05)
 	tw.tween_property(_art, ^"position:y", 0.0, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)

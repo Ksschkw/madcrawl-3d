@@ -108,7 +108,7 @@ func _roll_draft() -> void:
 		return
 	var pool: Array[StringName] = []
 	for id: StringName in SkillData.ALL:
-		if xp.can_learn(id):
+		if xp.can_learn(id) and not SkillData.is_active(id):
 			pool.append(id)
 	if pool.is_empty():
 		return
@@ -833,8 +833,8 @@ func _choose_draft(idx: int) -> void:
 func _bind_skill_to_slot(id: StringName, slot: int) -> void:
 	if xp == null or xp.rank(id) <= 0 or not SkillData.is_active(id):
 		return
-	if player and player.has_method(&"bind_quick"):
-		player.bind_quick(slot, id)
+	if player and SkillData.is_active(id):
+		player.said.emit("New ability in TAB -> Actions (press 1-4 over it to bind).")
 	quick_bound.emit(slot, id)
 	_refresh()
 

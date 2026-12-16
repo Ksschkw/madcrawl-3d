@@ -235,7 +235,11 @@ func _build_key_holder(room: Dictionary, spots: Array[Vector2i], rng: RandomNumb
 			if not spots.is_empty():
 				_soak(spots.pop_back(), &"water")
 			_gate(vault_idx, kind, world.map.world_of(pool), true)
-			_sign(world.map.world_of(pool), "SPARK THE POOL")
+			_conduit(world.map.world_of(pool))
+			var wand_cell: Vector2i = spots.pop_back() if not spots.is_empty() else pool
+			var lt: Loot = world._loot(&"consumable", &"lightning", wand_cell)
+			if lt and lt.stack:
+				lt.stack.charges = 2
 
 
 func _build_fuse(room: Dictionary, spots: Array[Vector2i], centre: Vector2i) -> void:
@@ -395,6 +399,28 @@ func _asleep(cell: Vector2i, kind: StringName) -> void:
 	var m: Monster = world._monster(cell, kind)
 	if m:
 		m.state = Creature.S.SLEEP
+
+
+func _conduit(at: Vector3) -> void:
+	var post := Node3D.new()
+	post.position = at
+	Look.part(post, Look.cyl(0.28, 0.34, 0.24, 8), Color("4f4b46"), Vector3(0, 0.12, 0))
+	Look.part(post, Look.cyl(0.08, 0.1, 1.15, 8), Color("b87333"), Vector3(0, 0.72, 0))
+	Look.part(post, Look.ball(0.14), Color("5ab8ff"), Vector3(0, 1.32, 0))
+	Look.outline(post, 0.012)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color("5ab8ff")
+	glow.light_energy = 1.2
+	glow.omni_range = 4.5
+	glow.position = Vector3(0, 1.35, 0)
+	post.add_child(glow)
+	var sparks := Runics.sparks(Color("5ab8ff"), 10, 0.7)
+	sparks.one_shot = false
+	sparks.explosiveness = 0.0
+	sparks.position = Vector3(0, 1.32, 0)
+	sparks.emitting = true
+	post.add_child(sparks)
+	world.add_child(post)
 
 
 func _sign(at: Vector3, text: String) -> void:

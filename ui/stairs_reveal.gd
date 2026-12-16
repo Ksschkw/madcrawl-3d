@@ -56,15 +56,6 @@ class Face extends Control:
 			var long := (420.0 if i % 2 == 0 else 270.0) * come
 			draw_polygon(PackedVector2Array([c, c + Vector2.from_angle(a - 0.05) * long, c + Vector2.from_angle(a + 0.05) * long]),
 				PackedColorArray([Color(tint, 0.3 * fade), Color(tint, 0.0), Color(tint, 0.0)]))
-		# the steps, one after another, each dropping into place
-		for i in 5:
-			var k := clampf((_t - 0.1 - i * 0.11) / 0.18, 0.0, 1.0)
-			if k <= 0.0:
-				continue
-			var step := Rect2(c.x - 80 + i * 32, c.y - 130 + i * 14 - (1.0 - k) * 26, 32, 72 - i * 14)
-			draw_rect(Rect2(step.position + Vector2(4, 5), step.size), Color(0, 0, 0, 0.45 * k * fade))
-			draw_rect(step, Color(tint.darkened(i * 0.11), k * fade))
-			draw_rect(step, Color(0.02, 0.06, 0.05, k * fade), false, 3.0)
 
 		var font := GameTheme.TITLE
 		var fs := 72

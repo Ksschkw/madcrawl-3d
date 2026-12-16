@@ -7,7 +7,7 @@ extends RefCounted
 signal changed
 
 var stacks: Array[ItemStack] = []
-var slots := 10
+var slots := 24
 var next_uid := 1
 
 

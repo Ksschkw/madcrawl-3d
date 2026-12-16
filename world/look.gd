@@ -40,7 +40,8 @@ static func flame() -> ShaderMaterial:
 
 
 const ICE := preload("res://shaders/ice.gdshader")
-static var _iced := {}       ## the overlay underneath -> ice with that as its next pass
+static var _iced := {}
+static var _coats := {}       ## the overlay underneath -> ice with that as its next pass
 
 
 ## Ices over every mesh under `root`, or thaws it again. The ink line stays.
@@ -61,6 +62,30 @@ static func chill(root: Node, on: bool) -> void:
 		elif not on and mi.has_meta(&"thawed"):
 			mi.material_overlay = (mi.get_meta(&"thawed") as Array)[0]
 			mi.remove_meta(&"thawed")
+
+
+static func coat(root: Node, on: bool, key: StringName, col: Color) -> void:
+	if root == null:
+		return
+	for n: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh is QuadMesh:
+			continue
+		if on and not mi.has_meta(key):
+			var under := mi.material_overlay
+			var ck := "%s|%d" % [key, under.get_instance_id() if under else 0]
+			if not _coats.has(ck):
+				var m := StandardMaterial3D.new()
+				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.albedo_color = col
+				m.next_pass = under
+				_coats[ck] = m
+			mi.set_meta(key, [under])
+			mi.material_overlay = _coats[ck]
+		elif not on and mi.has_meta(key):
+			mi.material_overlay = (mi.get_meta(key) as Array)[0]
+			mi.remove_meta(key)
 
 
 ## Flames licking up a body `height` tall and `radius` round: hung on the body itself, not over it.

@@ -22,6 +22,10 @@ var _slots: Array[Vector3] = []    ## where each grudge stands
 var _cam: Camera3D
 var _cam_tw: Tween
 var _fire: OmniLight3D
+var _beam_light: OmniLight3D
+var _beam_outer: MeshInstance3D
+var _beam_core: MeshInstance3D
+var _descending := false
 var _layer: CanvasLayer
 var _ui: Control
 var _sheet: Control
@@ -67,7 +71,24 @@ func _build_room() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	# flagstones in rings round the fire
-	Look.part(self, Look.cyl(12.0, 12.0, 0.2, 40), Color("1c181c"), Vector3(0, -0.14, 0))
+	var disc := Look.part(self, Look.cyl(12.0, 12.0, 0.2, 40), Color("0d1c16"), Vector3(0, -0.14, 0))
+	var fsh := Shader.new()
+	fsh.code = """shader_type spatial;
+uniform float t = 0.0;
+void fragment() {
+	vec2 p = (UV - vec2(0.5)) * 24.0;
+	float r = length(p);
+	float ring = smoothstep(0.06, 0.0, abs(fract(r * 0.45 - TIME * 0.12) - 0.5));
+	float grid = max(smoothstep(0.05, 0.0, abs(fract(p.x) - 0.5)), smoothstep(0.05, 0.0, abs(fract(p.y) - 0.5)));
+	float pulse = 0.65 + 0.35 * sin(TIME * 2.0 + r * 0.6);
+	vec3 base = vec3(0.05, 0.11, 0.08);
+	vec3 glow = vec3(0.14, 0.92, 0.52) * (ring * 0.55 + grid * 0.25) * pulse;
+	ALBEDO = base;
+	EMISSION = glow;
+}"""
+	var fmat := ShaderMaterial.new()
+	fmat.shader = fsh
+	disc.material_override = fmat
 	for ring in range(1, 8):
 		var r := ring * 1.35
 		var n := int(TAU * r / 1.5)
@@ -90,11 +111,9 @@ func _build_room() -> void:
 		Look.part(self, Look.cyl(0.52, 0.52, 0.14, 12), Props.BRASS, at + Vector3(0, 2.3, 0))
 	_campfire()
 	_build_pedestals()
-	_build_trader()
 	_build_journal()
 	_build_stairs()
 	_labels[&"grudges"] = _sign("GRUDGES", PEDESTALS[2] + Vector3(0, 4.0, 0), Color("ff8a6a"))
-	_labels[&"trader"] = _sign("TRADER", TRADER_AT + Vector3(0, 2.9, 0), Color("ffd36a"))
 	_labels[&"journal"] = _sign("JOURNAL", JOURNAL_AT + Vector3(0, 2.6, 0), Color("9ad0ff"))
 	_labels[&"down"] = _sign("THE WAY DOWN", STAIRS_AT + Vector3(0, 1.1, 0.4), Color("7af0d0"))
 
@@ -118,30 +137,25 @@ func _sign(text: String, at: Vector3, col: Color, size := 80) -> Label3D:
 
 
 func _campfire() -> void:
-	for i in 9:
-		var a := TAU * i / 9.0
-		Look.part(self, Look.ball(0.17, 0.24), Color("514a48"), FIRE_AT + Vector3(cos(a) * 0.62, 0.1, sin(a) * 0.62))
-	for i in 3:
-		Look.part(self, Look.cyl(0.07, 0.07, 0.9, 6), Props.WOOD_DARK, FIRE_AT + Vector3(0, 0.16, 0), Vector3(PI * 0.5, i * PI / 3.0, 0))
-	for i in 4:
-		var quad := MeshInstance3D.new()
-		var m := QuadMesh.new()
-		m.size = Vector2(0.55, 1.0) * (1.0 - i * 0.12)
-		quad.mesh = m
-		quad.material_override = Look.flame()
-		quad.position = FIRE_AT + Vector3((i % 2) * 0.16 - 0.08, 0.55 - i * 0.05, (i / 2) * 0.14 - 0.07)
-		quad.rotation.y = i * PI / 4.0
-		add_child(quad)
+	# green sci-fi memory core in the middle of the chamber
+	Look.part(self, Look.cyl(0.82, 0.95, 0.18, 18), Color("1f322a"), FIRE_AT + Vector3(0, 0.08, 0))
+	Look.part(self, Look.cyl(0.55, 0.55, 0.08, 18), Color("28ff8c"), FIRE_AT + Vector3(0, 0.19, 0), Vector3.ZERO, 1.8)
+	var core := Look.part(self, Look.cyl(0.28, 0.34, 1.15, 14), Color("36ffa0"), FIRE_AT + Vector3(0, 0.78, 0), Vector3.ZERO, 2.2)
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cmat.albedo_color = Color(0.22, 1.0, 0.62, 0.72)
+	core.material_override = cmat
 	_fire = OmniLight3D.new()
 	_fire.position = FIRE_AT + Vector3(0, 1.5, 0)
-	_fire.light_color = Color("ffa24a")
-	_fire.light_energy = 2.4
-	_fire.omni_range = 13.0
+	_fire.light_color = Color("36ffa0")
+	_fire.light_energy = 2.6
+	_fire.omni_range = 14.0
 	add_child(_fire)
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0, 5.5, 3.0)
-	fill.light_color = Color("b8a8ff")
-	fill.light_energy = 0.7
+	fill.light_color = Color("32b878")
+	fill.light_energy = 0.9
 	fill.omni_range = 18.0
 	add_child(fill)
 
@@ -254,24 +268,65 @@ func _build_journal() -> void:
 
 
 func _build_stairs() -> void:
-	Look.part(self, Look.box(Vector3(2.4, 0.06, 1.7)), Color("050407"), STAIRS_AT + Vector3(0, 0.05, 0))
-	for i in 5:
-		Look.part(self, Look.box(Vector3(2.0 - i * 0.14, 0.05, 0.26)), Color("2a6a5c").darkened(i * 0.17), STAIRS_AT + Vector3(0, 0.09, 0.6 - i * 0.3), Vector3.ZERO, 0.5 - i * 0.1)
-	for x: float in [-1.3, 1.3]:
-		Look.part(self, Look.box(Vector3(0.26, 0.34, 1.9)), Color("5c545a"), STAIRS_AT + Vector3(x, 0.14, 0))
-		Look.part(self, Look.ball(0.14), Color("5ff0d0"), STAIRS_AT + Vector3(x, 0.44, 0.85), Vector3.ZERO, 2.0)
-	var glow := OmniLight3D.new()
-	glow.position = STAIRS_AT + Vector3(0, 0.6, 0)
-	glow.light_color = Color("58e8c8")
-	glow.light_energy = 1.2
-	glow.omni_range = 3.0
-	add_child(glow)
+	# dark pit opening in the flagstones
+	Look.part(self, Look.cyl(1.18, 1.24, 0.18, 24), Color("3c3640"), STAIRS_AT + Vector3(0, 0.05, 0))
+	Look.part(self, Look.cyl(0.98, 0.98, 0.2, 24), Color("030408"), STAIRS_AT + Vector3(0, 0.06, 0))
+	# glowing cylinder of light descending into the hole and rising offscreen
+	var beam_h := 24.0
+	var outer_m := CylinderMesh.new()
+	outer_m.top_radius = 0.88
+	outer_m.bottom_radius = 0.96
+	outer_m.height = beam_h
+	outer_m.cap_top = false
+	outer_m.cap_bottom = false
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	outer_mat.albedo_color = Color(0.28, 0.9, 0.82, 0.26)
+	_beam_outer = MeshInstance3D.new()
+	_beam_outer.mesh = outer_m
+	_beam_outer.material_override = outer_mat
+	_beam_outer.position = STAIRS_AT + Vector3(0, beam_h * 0.5 - 0.1, 0)
+	add_child(_beam_outer)
+
+	var core_m := CylinderMesh.new()
+	core_m.top_radius = 0.34
+	core_m.bottom_radius = 0.44
+	core_m.height = beam_h
+	core_m.cap_top = false
+	core_m.cap_bottom = false
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	core_mat.albedo_color = Color(0.75, 1.0, 0.94, 0.52)
+	_beam_core = MeshInstance3D.new()
+	_beam_core.mesh = core_m
+	_beam_core.material_override = core_mat
+	_beam_core.position = STAIRS_AT + Vector3(0, beam_h * 0.5 - 0.1, 0)
+	add_child(_beam_core)
+
+	_beam_light = OmniLight3D.new()
+	_beam_light.position = STAIRS_AT + Vector3(0, 1.1, 0)
+	_beam_light.light_color = Color("58f0d0")
+	_beam_light.light_energy = 2.2
+	_beam_light.omni_range = 5.5
+	add_child(_beam_light)
 
 
 func _process(delta: float) -> void:
 	_t += delta
 	if _fire:
 		_fire.light_energy = 2.4 + sin(_t * 9.0) * 0.18 + sin(_t * 23.0) * 0.1
+	if _beam_outer and _beam_core:
+		var pulse := 1.0 + sin(_t * 2.8) * 0.06
+		_beam_outer.scale = Vector3(pulse, 1.0, pulse)
+		_beam_core.scale = Vector3(1.0 + sin(_t * 4.2) * 0.09, 1.0, 1.0 + sin(_t * 4.2) * 0.09)
+		if _beam_light and not _descending:
+			_beam_light.light_energy = 2.1 + sin(_t * 3.1) * 0.35
 	var near := _station_under_mouse()
 	for id: StringName in _labels:
 		var want := Vector3.ONE * (1.22 if id == near else 1.0)
@@ -290,7 +345,7 @@ func _station_under_mouse() -> StringName:
 	var mouse := get_viewport().get_mouse_position()
 	var best := &""
 	var closest := 150.0
-	for pair: Array in [[&"grudges", PEDESTALS[2] + Vector3.UP * 1.8], [&"trader", TRADER_AT + Vector3.UP * 1.3], [&"journal", JOURNAL_AT + Vector3.UP * 1.2], [&"down", STAIRS_AT + Vector3.UP * 0.4]]:
+	for pair: Array in [[&"grudges", PEDESTALS[2] + Vector3.UP * 1.8], [&"journal", JOURNAL_AT + Vector3.UP * 1.2], [&"down", STAIRS_AT + Vector3.UP * 0.4]]:
 		var d := _cam.unproject_position(pair[1]).distance_to(mouse)
 		if d < closest:
 			closest = d
@@ -359,11 +414,27 @@ func _cycle(by: int) -> void:
 
 
 func _descend() -> void:
-	if Transition.busy():
+	if _descending or Transition.busy():
 		return
+	_descending = true
 	Sfx.play(&"ui_praise")
-	Run.new_run()
-	Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://game/main.tscn"), "FLOOR 1")
+	if _cam_tw:
+		_cam_tw.kill()
+	if _cam:
+		var from := _cam.global_transform
+		var goal := Transform3D(Basis.IDENTITY, STAIRS_AT + Vector3(0, 1.45, 0.35)).looking_at(STAIRS_AT + Vector3(0, 0.15, 0), Vector3.UP)
+		var tw := create_tween().set_parallel()
+		tw.tween_method(func(k: float) -> void:
+			if is_instance_valid(_cam):
+				_cam.global_transform = from.interpolate_with(goal, k), 0.0, 1.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		if _beam_light:
+			tw.tween_property(_beam_light, ^"light_energy", 5.5, 0.5)
+		tw.chain().tween_callback(func() -> void:
+			Run.new_run()
+			Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://game/main.tscn"), "FLOOR 1"))
+	else:
+		Run.new_run()
+		Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://game/main.tscn"), "FLOOR 1")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -377,8 +448,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_1:
 			_go(&"grudges")
-		KEY_2:
-			_go(&"trader")
 		KEY_3:
 			_go(&"journal")
 		KEY_ENTER, KEY_KP_ENTER:
@@ -408,7 +477,7 @@ func _build_ui() -> void:
 	head.add_theme_constant_override(&"separation", 0)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(head)
-	var title := DeathFlow._ink("CAMP", GameTheme.TITLE, 64, GameTheme.RUNE)
+	var title := DeathFlow._ink("THE MEMORY", GameTheme.TITLE, 64, GameTheme.RUNE)
 	title.add_theme_constant_override(&"outline_size", 10)
 	title.add_theme_color_override(&"font_outline_color", Color("140808"))
 	head.add_child(title)

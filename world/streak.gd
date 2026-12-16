@@ -7,6 +7,8 @@ extends MeshInstance3D
 enum { SWEEP, THRUST, BURST }
 
 static var _mat: StandardMaterial3D
+static var _vfx_tex := {}
+static var _active_vfx := 0
 
 var kind := SWEEP
 var colour := Color.WHITE
@@ -48,7 +50,46 @@ static func burst(world: Node, at: Vector3, col: Color, size_m := 0.5) -> Streak
 		s.global_basis = cam.global_basis * Basis(Vector3.BACK, randf() * TAU)
 		# a little toward the eye, or half of it is inside the thing struck
 		s.global_position += (cam.global_position - at).normalized() * 0.45
+	_spawn_vfx(world, s.global_position, col, size_m)
 	return s
+
+
+static func _spawn_vfx(world: Node, at: Vector3, col: Color, size_m: float) -> void:
+	if world == null or _active_vfx >= 12 or DisplayServer.get_name() == "headless":
+		return
+	var tex_key := &"impact_star"
+	if col.r > 0.85 and col.g < 0.55 and col.b < 0.35:
+		tex_key = &"cfxr_fire_circle"
+	elif col.b > 0.85 and col.r < 0.6:
+		tex_key = &"cfxr_magic_star"
+	elif size_m >= 0.8:
+		tex_key = &"impact_ring"
+	if not _vfx_tex.has(tex_key):
+		var path := "res://assets/vfx/%s.png" % tex_key
+		_vfx_tex[tex_key] = load(path) if ResourceLoader.exists(path) else null
+	var tex: Texture2D = _vfx_tex[tex_key]
+	if tex == null:
+		return
+	_active_vfx += 1
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.shaded = false
+	sp.transparent = true
+	sp.no_depth_test = false
+	sp.modulate = Color(col, 0.92)
+	sp.pixel_size = 0.0042 * clampf(size_m, 0.4, 1.8)
+	sp.render_priority = 18
+	world.add_child(sp)
+	sp.global_position = at
+	var tw := sp.create_tween().set_parallel(true)
+	tw.tween_property(sp, ^"scale", Vector3.ONE * 1.45, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(sp, ^"modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.set_parallel(false)
+	tw.tween_callback(func() -> void:
+		_active_vfx = maxi(0, _active_vfx - 1)
+		if is_instance_valid(sp):
+			sp.queue_free())
 
 
 static func _make(what: int, col: Color, size_m: float, secs: float) -> Streak:

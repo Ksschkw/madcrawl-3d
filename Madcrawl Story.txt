@@ -1,0 +1,20 @@
+Madcrawl Story
+
+[this intro can be played, a skip button appears at the bottom corner after first tap, first tap also makes whole thing load, and then after moves on to next (with each section saying tap to move on)]
+[intro plays with statues and stuff in a cave that's luminated nicely with camera moving through it slowly, also some paused explosions and stuff. It should be very light weight and the game should be loading while it is playing before any loading bar.]
+
+In a once sane realm there came the blight of madness, which brought upon monsters, death and afflictions onto the world. This blight took down kingdoms and ended entire empires. The world came today and united in a front to defeat the Lich of Chaos, the one responsible for the terror brought upon the world. The situation was looking hopeless for humanity and all the good of the world, until the best minds came together to create an initiative to defeat the blight. They developed a formula which in short displayed that chaos crosses out chaos, and this led to the project Madcrawler. A warrior born of madness, able to withstand the horrors and strangeness reigned down upon him. The DNA of this specimen was kept in a alchemist lab and allowed a new version of the same warrior to grow with the ability to learn exponentially, past the level of a human, in shorter time periods. After years an army of Madcrawlers drove back the blight but could not defeat the Lich, instead driving him back to his ever shifting lair. With resources running out, the Madcrawlers were taken to the dungeon to make an attempt to take out the Lich once and for all.
+
+This event is known as Madcrawl [last word is shown in the main title after intro fades].
+
+[end]
+
+each floor decent should show a quote the same way in the madcrawl game, you can copy the quotes folder.
+
+
+some extra details and lore can be dispursed upon losing and clicking retry like a memory or something, or notes. Some info about things that happened that aren't said in the intro:
+The Madcrawlers were actually created to drive back the Lich and not defeat it for the Lich is immortal, but they were slowly losing control of them so they banished them to the lich dungeon to all be contained and in an event they escape they cannot get back to the surface, because the lich place is already sealed with order magic, hence the Madcrawl is a lie. They do not expect you to defeat the Lich and in doing so you would actually break the order magic which needs the presence of the chaos emitted from the Lich of Chaos, which would break the seal and release madness once more. So they always stripped away all the skills from clones.)
+
+The madcrawl specimen is a magic DNA of the OLD King's son (originally 100 years ago) that is a flawed experiment in trying to bring him back to life but failed due to the attempt to make him stronger (for chaos could defy death). The son was not sane and was too dangerous so "The Kingdom" decided to make him a warrior purely to defeat madness.
+
+Ehh, that's all for now.

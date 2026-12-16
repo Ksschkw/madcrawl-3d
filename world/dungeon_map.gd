@@ -10,6 +10,7 @@ const CELL := 1.0
 const SIZE := 112           ## metres (and cells) across
 const VOX := 0.6            ## column / voxel spacing of the sculpted field
 const WALL_H := 23.0        ## nothing flies higher than this
+const HATCH_HEIGHT := 16.0  ## floor to roof in the room you wake in
 const WATER_Y := -0.22
 const LAST_FLOOR := 8
 const ARCHETYPES := [&"grand_atrium", &"tiered_gorge", &"sunken_plaza", &"open_warren"]
@@ -174,6 +175,8 @@ static func _build(seed_value: int, the_depth: int, chasm_above: Array = []) -> 
 	m._features()
 	m._shape_heights()
 	m._apply_under_chasm()
+	if m.depth == 1:
+		m._raise_hatchery()
 	m._read_cells()
 	m._plan_doors()
 	m._dress()
@@ -1353,6 +1356,22 @@ func _apply_under_chasm() -> void:
 						var f := clampf(q.distance_to(nearest_pos) / seg_len, 0.0, 1.0)
 						floor_f[idx_c] = lerpf(nearest_y, floor_f[idx_c], f * 0.3)
 						ceil_f[idx_c] = maxf(ceil_f[idx_c], floor_f[idx_c] + 3.8)
+
+
+## The start room is a tall shaft: the growing capsules line it high up (world/capsule_row.gd).
+func _raise_hatchery() -> void:
+	for room in rooms:
+		if room.kind != &"start":
+			continue
+		var c: Vector2 = room.pos
+		var reach: float = float(room.r) * 1.15 + 0.6
+		var xs := _span(c.x - reach, c.x + reach)
+		var zs := _span(c.y - reach, c.y + reach)
+		for iz in range(zs.x, zs.y + 1):
+			for ix in range(xs.x, xs.y + 1):
+				var i := iz * nc + ix
+				if sdf[i] < 1.0 and Vector2(ix * VOX, iz * VOX).distance_to(c) < reach:
+					ceil_f[i] = minf(floor_f[i] + HATCH_HEIGHT, WALL_H)
 
 
 ## The hidden rules grid, read off the field; only what can be reached from the start

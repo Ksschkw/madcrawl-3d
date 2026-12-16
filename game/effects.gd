@@ -207,8 +207,18 @@ static func _v_gas(e: Dictionary, ctx: EffectCtx) -> void:
 
 static func _v_puddle(e: Dictionary, ctx: EffectCtx) -> void:
 	if _sim(ctx):
+		var m := _map(ctx)
+		var spawned := 0
 		for c in cells(ctx, e.get("radius", 0.5)):
 			_sim(ctx).add_surface(c, e.type, e.get("secs", -1.0))
+			if e.type == &"web" and m != null and m.walkable(c) and ctx.world and ctx.world.is_inside_tree() and spawned < 16:
+				spawned += 1
+				var web := Node3D.new()
+				web.position = m.world_of(c) + Vector3(0, 0.05, 0)
+				for wi in 3:
+					var strand := Look.part(web, Look.box(Vector3(1.25, 0.025, 0.045)), Color("eceae0"), Vector3(0, 0.01 + wi * 0.02, 0), Vector3(0, wi * 1.05, 0))
+					strand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				ctx.world.add_child(web)
 
 
 static func _v_explode(e: Dictionary, ctx: EffectCtx) -> void:
@@ -379,8 +389,17 @@ static func _v_polymorph(e: Dictionary, ctx: EffectCtx) -> void:
 			nm.global_position = pos
 			_despawn_creature(ctx.world, old)
 		else:
-			var new_kind: StringName = pool[rng.randi() % pool.size()]
-			t.set_meta(&"polymorph", {"kind": new_kind, "t": float(e.get("secs", 20.0))})
+			if t is Player and (t as Player).has_method(&"start_polymorph"):
+				var p_kinds: Array[StringName] = [&"ogre", &"goblin_berserker", &"brass_sentry", &"cave_spider", &"stalker", &"killer_bee"]
+				var cur_p: StringName = (t as Player).poly_kind
+				var p_choices := p_kinds.filter(func(k: StringName) -> bool: return k != cur_p and Defs.monsters.has(k))
+				if p_choices.is_empty():
+					p_choices = p_kinds
+				var picked: StringName = p_choices[rng.randi() % p_choices.size()]
+				(t as Player).start_polymorph(picked, float(e.get("secs", 22.0)) * ctx.power)
+			else:
+				var new_kind: StringName = pool[rng.randi() % pool.size()]
+				t.set_meta(&"polymorph", {"kind": new_kind, "t": float(e.get("secs", 20.0))})
 
 
 static func _v_summon(e: Dictionary, ctx: EffectCtx) -> void:
@@ -427,8 +446,10 @@ static func _v_summon(e: Dictionary, ctx: EffectCtx) -> void:
 		nm.set_meta(&"summoned", true)
 		if e.get("ally", false):
 			nm.faction = &"player"
-			nm.hostile_to = {&"goblin": true, &"beast": true}
+			nm.hostile_to = {&"goblin": true, &"beast": true, &"undead": true, &"drowned": true, &"construct": true, &"inquisition": true}
 			nm.state = Creature.S.FOLLOW
+			nm.set_meta(&"ally", true)
+			nm.set_meta(&"no_freeze_watched", true)
 		if e.has("secs"):
 			nm.set_meta(&"ttl", float(e.secs))
 		_spawn_creature(ctx.world, nm)
@@ -515,21 +536,31 @@ static func _v_map_reveal(e: Dictionary, ctx: EffectCtx) -> void:
 
 
 static func _v_shatter(e: Dictionary, ctx: EffectCtx) -> void:
+	var r := float(e.get("radius", 4.0)) * ctx.power
 	var m := _map(ctx)
+	var broke := false
 	if m != null:
 		var astar: Variant = ctx.world.get(&"astar")
-		for c in cells(ctx, e.get("radius", 4.0)):
+		var view: Variant = ctx.world.get(&"view")
+		for c in cells(ctx, r):
 			if c.x <= 1 or c.y <= 1 or c.x >= m.w - 2 or c.y >= m.h - 2:
 				continue
-			if m.at(c) == DungeonMap.T.WALL:
+			var t := m.at(c)
+			if t in [DungeonMap.T.WALL, DungeonMap.T.RUBBLE, DungeonMap.T.CRACKED, DungeonMap.T.SECRET_DOOR] or Rules.is_tile(t, &"CRYSTAL"):
 				m.put(c, DungeonMap.T.FLOOR)
 				if astar is AStarGrid2D:
 					(astar as AStarGrid2D).set_point_solid(c, false)
+				if view != null and view.has_method(&"cell_changed"):
+					view.cell_changed(c)
+				broke = true
 	if ctx.world and ctx.world.is_inside_tree():
-		var r := float(e.get("radius", 4.0))
 		for b: Breakable in ctx.world.get_tree().get_nodes_in_group(&"breakables"):
 			if b.global_position.distance_to(ctx.pos) <= r:
 				b.take_hit(99.0, _source(ctx), (b.global_position - ctx.pos).normalized() * 4.0)
+				broke = true
+		Sfx.at(&"shatter", ctx.pos, 2.0, 0.85)
+		if ctx.world.get(&"player") and broke:
+			ctx.world.player.said.emit("The stone shatters!")
 
 
 static func _v_vegetation(e: Dictionary, ctx: EffectCtx) -> void:
@@ -537,10 +568,27 @@ static func _v_vegetation(e: Dictionary, ctx: EffectCtx) -> void:
 	if m == null:
 		return
 	var rng := _rng(ctx)
+	var view: Variant = ctx.world.get(&"view") if ctx.world else null
+	var grown := 0
 	for c in cells(ctx, e.get("radius", 6.0)):
 		if m.inside(c) and m.at(c) == DungeonMap.T.FLOOR:
 			if rng.randf() < 0.7:
 				m.put(c, DungeonMap.T.GRASS)
+				if view != null and view.has_method(&"cell_changed"):
+					view.cell_changed(c)
+				if ctx.world and ctx.world.is_inside_tree() and grown < 28:
+					grown += 1
+					var wp := m.world_of(c)
+					var tuft := Node3D.new()
+					tuft.position = wp
+					for bi in 3:
+						var blade := Look.part(tuft, Look.box(Vector3(0.08, rng.randf_range(0.32, 0.58), 0.08)), Color("3ea636").darkened(rng.randf_range(0.0, 0.25)), Vector3(rng.randf_range(-0.35, 0.35), 0.2, rng.randf_range(-0.35, 0.35)), Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2)))
+						blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					ctx.world.add_child(tuft)
+	if ctx.world and ctx.world.is_inside_tree():
+		Sfx.at(&"perk", ctx.pos, 0.0, 0.85)
+		if ctx.world.get(&"player") and grown > 0:
+			ctx.world.player.said.emit("Lush vegetation erupts across the stone!")
 
 
 static func _v_collect(e: Dictionary, ctx: EffectCtx) -> void:
@@ -574,10 +622,35 @@ static func _v_aggravate(_e: Dictionary, ctx: EffectCtx) -> void:
 static func _v_sanctify(e: Dictionary, ctx: EffectCtx) -> void:
 	var secs := float(e.get("secs", 30.0))
 	var r := float(e.get("radius", 2.0))
+	var rad := r * 1.4
 	if ctx.world:
 		ctx.world.set_meta(&"sanctuary_cell", {"cell": ctx.cell, "r": r, "t": secs})
+		ctx.world.set_meta(&"sanctuary", {"pos": ctx.pos, "r": rad, "until": Time.get_ticks_msec() / 1000.0 + secs})
+		var ring := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = Vector2.ONE * (rad * 2.1)
+		ring.mesh = plane
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/shine_pool.gdshader")
+		mat.set_shader_parameter(&"colour", Color("fff1d6"))
+		mat.set_shader_parameter(&"strength", 0.9)
+		mat.set_shader_parameter(&"rings", 1.0)
+		ring.material_override = mat
+		ring.position = Vector3(ctx.pos.x, ctx.pos.y + 0.05, ctx.pos.z)
+		var glow := OmniLight3D.new()
+		glow.light_color = Color("fff1d6")
+		glow.light_energy = 1.4
+		glow.omni_range = rad * 1.8
+		glow.position = Vector3(0, 0.8, 0)
+		ring.add_child(glow)
+		ctx.world.add_child(ring)
+		ctx.world.get_tree().create_timer(secs).timeout.connect(func() -> void:
+			if is_instance_valid(ring):
+				ring.queue_free())
 	var from := _source(ctx)
 	var holder := from if from else ctx.target
+	if holder and holder.has_signal(&"said"):
+		holder.said.emit("A ring of sanctuary seals the floor.")
 	if alive(holder):
 		holder.statuses.add(&"sanctified", secs, 1, from)
 	for t: Node3D in targets({"radius": r}, ctx):
@@ -654,7 +727,7 @@ static func _v_boost_str(e: Dictionary, ctx: EffectCtx) -> void:
 		if t.get(&"strength") != null:
 			t.strength += delta
 			if t.get(&"pack") != null:
-				t.pack.slots = 6 + t.strength
+				t.pack.slots = 20 + t.strength
 			if ctx.world and t == ctx.world.get(&"player"):
 				Run.strength = t.strength
 		elif t is Creature:

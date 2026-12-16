@@ -9,7 +9,7 @@ class_name SubstanceData
 
 const GAS := {
 	&"none": {},
-	&"methane": {"color": Color(0.55, 0.75, 0.25), "spread": 0.25, "decay": 0.002, "flammable": true},
+	&"methane": {"color": Color(0.68, 0.34, 0.92), "spread": 0.25, "decay": 0.002, "flammable": true},
 	&"caustic": {"color": Color(0.78, 0.86, 0.18), "burns": true, "spread": 0.25, "decay": 0.01, "status": [&"caustic", 4.0]},
 	&"confusion": {"color": Color(1.0, 0.55, 0.82), "burns": true, "spread": 0.3, "decay": 0.02, "status": [&"confused", 2.0]},
 	&"paralysis": {"color": Color(0.74, 0.62, 1.0), "burns": true, "spread": 0.3, "decay": 0.025, "status": [&"paralysed", 1.0]},

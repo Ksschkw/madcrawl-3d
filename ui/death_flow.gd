@@ -44,6 +44,8 @@ func _ready() -> void:
 	var k: Variant = main.player.killed_by
 	if not _promo.is_empty() and is_instance_valid(k) and k is Monster and (k as Monster).alive():
 		_killer = k
+	else:
+		_promo.clear()
 	_root = Control.new()
 	_root.theme = GameTheme.make()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -335,7 +337,7 @@ func _show_summary() -> void:
 	var again := _medal("PLAY AGAIN", "R", Color("b86a14"), 86.0, box)
 	again.position = Vector2(box.size.x * 0.5 - 230, 372)
 	again.pressed.connect(_play_again)
-	var camp := _medal("CAMP", "B", Color("41364f"), 68.0, box)
+	var camp := _medal("MEMORY", "B", Color("41364f"), 68.0, box)
 	camp.position = Vector2(box.size.x * 0.5 + 90, 390)
 	camp.pressed.connect(_go_camp)
 	box.scale = Vector2.ONE * 0.7
@@ -379,7 +381,7 @@ func _go_camp() -> void:
 		Lab.restore()
 	Transition.run(tree, func() -> void:
 		tree.paused = false
-		tree.change_scene_to_file("res://hub/hub.tscn"), "CAMP")
+		tree.change_scene_to_file("res://hub/hub.tscn"), "THE MEMORY")
 
 
 func _input(event: InputEvent) -> void:

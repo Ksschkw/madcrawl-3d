@@ -21,6 +21,7 @@ var _spin := Vector3.ZERO
 var _struck := false
 var _hit_effect_done := false
 var _bursted := false
+var _landed_noise := false
 
 
 static func wrap(w: Node, the_item: Node3D) -> Pickup:
@@ -114,8 +115,11 @@ func _physics_process(delta: float) -> void:
 	var next := global_position + velocity * delta
 	var map: DungeonMap = world.map
 	var nc := map.cell_of(next)
-	if is_lit() and world.sim.gas_at(nc) > 0.18:
-		world.sim.ignite(nc)
+	var cur_now := map.cell_of(global_position)
+	if is_lit():
+		for chk: Vector2i in [cur_now, nc]:
+			if world.sim.gas_at(chk) > 0.12:
+				world.sim.ignite(chk, 3)
 	if not map.walkable(nc) or next.y > map.ceil_at(next) - 0.3:
 		if _shatters():
 			_burst()
@@ -127,15 +131,41 @@ func _physics_process(delta: float) -> void:
 	for c: Creature in world.creatures:
 		if c == thrower or not c.alive():
 			continue
-		var head := c.global_position + Vector3.UP * c.head_height * 0.7
-		if head.distance_to(next) < 0.55 + c.head_height * 0.15:
+		var head := c.global_position + Vector3.UP * c.head_height * 0.5
+		if head.distance_to(next) < maxf(c.hit_radius + 0.3, 0.55 + c.head_height * 0.15):
 			if _shatters():
 				c.take_hit(3.0, thrower, velocity * 0.2)      # the glass itself
 				_burst(c)
 				return
 			_struck = true
 			seek = null
-			c.take_hit(_weight_of_blow(), thrower, velocity * 0.4)
+			var blow := _weight_of_blow()
+			var push_vel := velocity * 0.4
+			if thrower is Player:
+				blow *= 1.30
+				var xs: XpSystem = (thrower as Player).xp_sys
+				if xs != null:
+					blow *= xs.skill_mult(&"throw_dmg")
+					push_vel *= xs.skill_mult(&"throw_knock")
+					if xs.has_flag(&"throw_execute") and randf() < 0.01:
+						blow = 9999.0
+						if world and world.get(&"hud"):
+							world.hud.trigger_upgrade(&"mut_throw_execute", "Heart-Seeker", Color("a482f2"))
+			c.take_hit(blow, thrower, push_vel, &"pierce" if item_id == &"darts" else &"blunt", -1.0, &"body", [&"thrown"])
+			if thrower is Player and (thrower as Player).xp_sys != null and world:
+				var xs2: XpSystem = (thrower as Player).xp_sys
+				if xs2.has_flag(&"throw_explode") and randf() < 0.333:
+					Effects.apply([{"do": &"explode", "power": 3.0}], EffectCtx.make(world, thrower, c, c.global_position))
+					if world.get(&"hud"):
+						world.hud.trigger_upgrade(&"mut_throw_explode", "Volatile Toss", Color("8fc23c"))
+				if xs2.has_flag(&"throw_freeze") and randf() < 0.333:
+					Effects.apply([{"do": &"freeze", "radius": 1.5}], EffectCtx.make(world, thrower, c, c.global_position))
+					if world.get(&"hud"):
+						world.hud.trigger_upgrade(&"mut_throw_freeze", "Rime Toss", Color("5ab8ff"))
+				if xs2.has_flag(&"throw_shock") and randf() < 0.333:
+					Effects.apply([{"do": &"shock", "amount": 4.0}], EffectCtx.make(world, thrower, c, c.global_position))
+					if world.get(&"hud"):
+						world.hud.trigger_upgrade(&"mut_throw_shock", "Arc Toss", Color("5ab8ff"))
 			if is_lit():
 				c.set_burning(true)
 			if kind == &"mug":
@@ -148,6 +178,11 @@ func _physics_process(delta: float) -> void:
 					var by: Node3D = thrower if is_instance_valid(thrower) else null
 					var ctx := EffectCtx.make(world, by, c, c.global_position)
 					ctx.item = def
+					if thrower is Player and (thrower as Player).xp_sys != null and StringName(def.get("cat", &"")) == &"potion":
+						var pxs: XpSystem = (thrower as Player).xp_sys
+						ctx.power *= pxs.skill_mult(&"potion_power") * pxs.skill_mult(&"potion_throw_power")
+						if pxs.skill_mod(&"potion_throw_power") > 0.0 and world and world.get(&"hud"):
+							world.hud.trigger_upgrade(&"mut_throw_brew", "Splash-Master", Color("8fc23c"))
 					Effects.apply(on_throw, ctx)
 			velocity = -velocity * 0.2
 			next = global_position
@@ -194,8 +229,13 @@ func _physics_process(delta: float) -> void:
 			if has_meta(&"stack") and not is_in_group(&"interact"):
 				add_to_group(&"interact")
 		if is_lit():
-			world.sim.ignite(nc, 3)
-		world.noise(global_position, 6.0)
+			for d: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var chk := cur_cell + d
+				if d == Vector2i.ZERO or world.sim.gas_at(chk) > 0.12 or world.sim.surface_at(chk) in [&"oil", &"web"]:
+					world.sim.ignite(chk, 4 if d == Vector2i.ZERO else 3)
+		if not _landed_noise:
+			_landed_noise = true
+			world.noise(global_position, 4.5)
 		if vanish and not flying:
 			queue_free()
 

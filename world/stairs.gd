@@ -145,6 +145,13 @@ func flare() -> void:
 		out.tween_callback(ring.queue_free)
 
 
+func in_light(p: Player) -> bool:
+	if p == null or not is_instance_valid(p):
+		return false
+	var local := to_local(p.global_position)
+	return absf(local.x) < 1.15 and absf(local.z) < 0.9 and local.y > -0.5 and local.y < 3.0
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	var m := _portal.material_override as StandardMaterial3D
@@ -153,11 +160,10 @@ func _process(delta: float) -> void:
 	# stepping into the light takes you through
 	var p: Player = world.player
 	if p and is_instance_valid(p) and p.hp > 0.0 and not locked:
-		var local := to_local(p.global_position)
-		if absf(local.x) < 1.15 and absf(local.z) < 0.9 and local.y > -0.5 and local.y < 3.0:
+		if in_light(p):
 			_ready_to_go += delta
 			if _ready_to_go > 0.35:
-				world.descend()
+				world.descend(true)
 		else:
 			_ready_to_go = 0.0
 
@@ -170,6 +176,15 @@ func prompt(_p: Player) -> String:
 	return "[E] ESCAPE"
 
 
-func interact(_p: Player) -> void:
-	if not locked:
-		world.descend()
+func interact(p: Player) -> void:
+	if locked:
+		return
+	if in_light(p):
+		world.descend(true)
+		return
+	if p and is_instance_valid(p):
+		p.set_physics_process(false)
+		var goal := global_position + Vector3(0, 0.4, 0)
+		var tw := create_tween()
+		tw.tween_property(p, ^"global_position", goal, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_callback(func() -> void: world.descend(true))

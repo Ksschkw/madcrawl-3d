@@ -36,7 +36,7 @@ func setup(w: Node, h: Node) -> void:
 		_item("Help", &"unknown", "H", "Every key and what it does.", func() -> void: _show_help(true)),
 		_item("Restart", &"skull", "", "Give up this run and start again from floor 1.", _restart_run, true),
 		_item("Leave Lab" if Lab.active else "Test Lab", &"potion", "", "A safe room with everything in it.", _lab),
-		_item("Camp", &"sunshard", "", "Leave the dungeon for the camp.", _return_camp, true),
+		_item("Memory", &"sunshard", "", "Step back into the Memory.", _return_camp, true),
 	]
 	_lift.resize(_items.size())
 	_build_help()
@@ -283,4 +283,4 @@ func _return_camp() -> void:
 	wants_close.emit()
 	if tree:
 		tree.paused = false
-		Transition.run(tree, tree.change_scene_to_file.bind("res://hub/hub.tscn"), "CAMP")
+		Transition.run(tree, tree.change_scene_to_file.bind("res://hub/hub.tscn"), "THE MEMORY")

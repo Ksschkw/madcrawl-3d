@@ -57,6 +57,10 @@ func _ready() -> void:
 		floor_seed = Run.floor_seed()
 	Options.sound()
 	DisplayServer.window_set_title("Madcrawl")
+	# -- --introrender photographs the story's cave for the web page, and nothing else
+	if OS.get_cmdline_user_args().has("--introrender"):
+		add_child((load("res://tools/make_intro.gd") as GDScript).new())
+		return
 	var title: TitleScreen
 	# the title card, once per launch, only on a real launch (tests pass arguments). It goes up
 	# first, and the floor is dug behind it, so there is something to look at within a second.
@@ -75,12 +79,20 @@ func _ready() -> void:
 	while title and not title.settled():
 		await get_tree().process_frame
 	await _build_floor(floor_seed, title)
+	# the words and the capsule that every floor of a real game begins with
+	var arrival: Arrival = null
+	if Arrival.wanted() and not _bench:
+		arrival = Arrival.new()
+		add_child(arrival)
+		arrival.setup(self)
 	if straight_to_lab:
 		Options.apply(player)
 	if title:
 		title.dismissed.connect(func() -> void:
 			Options.apply(player)
 			hud.title("FLOOR %d  -  %s" % [depth, Biomes.of(depth).name]))
+		if arrival:
+			title.dismissed.connect(arrival.begin, CONNECT_ONE_SHOT)
 		# draw the floor once behind the picture, so its shaders are made before you see it
 		await _breathe(title, 0.96, "lighting the torches")
 		get_viewport().disable_3d = false
@@ -94,6 +106,8 @@ func _ready() -> void:
 			_titleshot(title)
 	else:
 		_page_ready()
+		if arrival:
+			arrival.begin()
 
 
 ## Lifts the web page's loading torch, once a real frame is on screen.
@@ -202,6 +216,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 	player.hit_landed.connect(_on_hit_landed)
 	_populate()
 	_place_stairs()
+	if depth >= 2 and map.rng.randf() < 0.16:
+		spawn_horror_wall()
 	await _breathe(title, 0.9, "sharpening things")
 	fov = Fov.new()
 	add_child(fov)
@@ -329,6 +345,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_swarm_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--hubtest"):
 		_hub_test.call_deferred()
+	elif OS.get_cmdline_user_args().has("--arrivalshot"):
+		pass       # ui/arrival.gd takes its own pictures, and must not grab the mouse
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -2764,11 +2782,11 @@ func _populate() -> void:
 				pass                          # a safe place to learn the controls
 			&"rest":
 				_rest_pos = map.world_of(room.centre)
-				for k in 2:
-					if not spots.is_empty():
-						_loot(&"consumable", &"brew", spots.pop_back())
 				if not spots.is_empty():
-					_loot_from_bag(spots.pop_back(), rng)
+					_loot(&"consumable", &"brew", spots.pop_back())
+				for k in 3:
+					if not spots.is_empty():
+						_loot_from_bag(spots.pop_back(), rng)
 			&"vault":
 				_vault_loot(spots)
 			&"secret_stash":
@@ -2783,13 +2801,13 @@ func _populate() -> void:
 						_gear(&"weapon", pool[0][rng.randi() % pool[0].size()], spots.pop_back(), rng, 0.8)
 					else:
 						_gear(&"armor", pool[1][rng.randi() % pool[1].size()], spots.pop_back(), rng, 0.8)
-				elif brews < 7 and not spots.is_empty() and rng.randf() < 0.80:
+				elif brews < 11 and not spots.is_empty() and rng.randf() < 0.88:
 					brews += 1
-					if rng.randf() < 0.25:
+					if rng.randf() < 0.10:
 						_loot(&"consumable", &"brew", spots.pop_back())
 					else:
 						_loot_from_bag(spots.pop_back(), rng)
-					if not spots.is_empty() and rng.randf() < 0.45:
+					if not spots.is_empty() and rng.randf() < 0.65:
 						_loot_from_bag(spots.pop_back(), rng)
 	machine = Machine.setup_floor(self, rng)
 	# Spawn roaming patrols across floors 1..8
@@ -2871,7 +2889,8 @@ const ENCOUNTER_CARDS := {
 	&"pyro_crew": {"anchor": &"goblin_engineer", "ranged": &"goblin_pyromaniac", "support": &"spitter", "swarmer": &"goblin"},
 	&"ogre_band": {"anchor": &"ogre", "ranged": &"spitter", "support": &"ogre_shaman", "swarmer": &"ogreling"},
 	&"berserkers": {"anchor": &"goblin_warchief", "ranged": &"goblin_archer", "support": &"goblin_berserker", "swarmer": &"rat"},
-	&"bog_pack": {"anchor": &"ogre_cook", "ranged": &"spitter", "support": &"bloat", "swarmer": &"rat"},
+	&"bog_pack": {"anchor": &"ogre_cook", "ranged": &"spitter", "support": &"bloat", "swarmer": &"acid_mound"},
+	&"swarm_den": {"anchor": &"acid_mound", "ranged": &"cave_spider", "support": &"centipede", "swarmer": &"soldier_ant"},
 }
 var _card_bag: Bag
 var _last_card: StringName = &""
@@ -2983,25 +3002,29 @@ func _encounter(room: Dictionary, spots: Array[Vector2i], rng: RandomNumberGener
 				if not spots.is_empty() and rng.randf() < 0.75:
 					_breakable(&"oilbarrel", spots.pop_back())
 		&"nest":
-			_pack(spots, &"rat", 2 + d, rng)
+			_pack(spots, &"soldier_ant" if d >= 2 else &"rat", 2 + d, rng)
+			_pack(spots, &"centipede", 1 if d >= 2 else 0, rng)
 			_pack(spots, &"ogreling", 1 + (1 if d >= 3 else 0), rng)
-			_pack(spots, &"ogre", 1 if d >= 2 else 0, rng, 1.0)
+			_pack(spots, &"ogre", 1 if d >= 3 else 0, rng, 1.0)
 		&"swamp":
 			_pack(spots, &"bloat", 2 + (1 if d >= 4 else 0), rng)
+			_pack(spots, &"acid_mound", 1 if d >= 2 else 0, rng)
 			_pack(spots, &"rat", 2, rng)
-			_pack(spots, &"ogre_shaman", 1 if d >= 2 else 0, rng, 0.5)
-			_pack(spots, &"stalker", 1 if d >= 3 else 0, rng)
+			_pack(spots, &"ogre_shaman", 1 if d >= 3 else 0, rng, 0.5)
+			_pack(spots, &"stalker", 1 if d >= 4 else 0, rng)
 		&"idyll":
-			_pack(spots, &"rat", 2 if d == 1 else 1, rng)
-			_pack(spots, &"ogreling", 1 if d >= 1 else 0, rng)
+			_pack(spots, &"killer_bee" if d >= 2 else &"rat", 3 if d >= 2 else 2, rng)
+			_pack(spots, &"ogreling", 1 if d >= 2 else 0, rng)
 			_pack(spots, &"bloat", 1 if d >= 2 else 0, rng)
 		&"grotto", &"crevasse":
 			_pack(spots, &"goblin_archer", 1 if d >= 1 else 0, rng)
 			_pack(spots, &"goblin_shieldbearer", 1 if d >= 2 else 0, rng)
-			_pack(spots, &"goblin_engineer", 1 if d >= 2 else 0, rng)
+			_pack(spots, &"centipede", 1 if d >= 2 else 0, rng)
+			_pack(spots, &"goblin_engineer", 1 if d >= 3 else 0, rng)
 			_pack(spots, &"mimic", 1 if d >= 2 else 0, rng)
 			_pack(spots, &"spitter", 1 if d >= 2 else 0, rng)
-			_pack(spots, &"stalker", 1 if d >= 3 else 0, rng)
+			_pack(spots, &"cockatrice", 1 if d >= 4 else 0, rng)
+			_pack(spots, &"stalker", 1 if d >= 4 else 0, rng)
 			if not spots.is_empty() and rng.randf() < 0.65:
 				_breakable(&"oilbarrel", spots.pop_back())
 		&"larder":
@@ -3030,7 +3053,9 @@ func _encounter(room: Dictionary, spots: Array[Vector2i], rng: RandomNumberGener
 ## How many of the nastier kinds one floor may hold, by depth 1..5. The rest are cheap fodder.
 const CAPS := {
 	&"spitter": [0, 2, 3, 4, 4], &"stalker": [0, 0, 1, 2, 3], &"bloat": [0, 2, 3, 3, 3],
-	&"mimic": [0, 1, 2, 2, 2], &"ogre": [1, 1, 1, 2, 2], &"rat": [6, 8, 9, 10, 10],
+	&"acid_mound": [0, 2, 2, 3, 3], &"centipede": [0, 2, 3, 3, 4],
+	&"soldier_ant": [0, 3, 4, 5, 6], &"killer_bee": [0, 3, 4, 5, 6], &"cockatrice": [0, 0, 0, 1, 2],
+	&"mimic": [0, 1, 2, 2, 2], &"ogre": [0, 1, 2, 2, 3], &"rat": [6, 8, 9, 10, 10],
 	&"goblin_archer": [2, 2, 3, 3, 4], &"goblin_berserker": [1, 2, 2, 3, 3],
 	&"goblin_engineer": [0, 1, 2, 2, 3], &"goblin_mystic": [0, 1, 2, 2, 2],
 	&"goblin_pyromaniac": [1, 1, 2, 2, 3], &"goblin_shieldbearer": [1, 2, 2, 3, 3],
@@ -3041,16 +3066,17 @@ var _made := {}
 
 ## How much danger one floor may hold, by depth, paid in THREAT. Floor 1 is a few rats, a bat or
 ## two and one jackal den; each floor after adds roughly another fight's worth.
-const FLOOR_BUDGET := [12, 22, 30, 38, 46, 52, 58, 64]
+const FLOOR_BUDGET := [12, 26, 34, 42, 50, 58, 64, 70]
 const DEN_COST := 6
 const THREAT := {
-	&"rat": 1, &"bat": 1, &"goblin": 1, &"ogreling": 1, &"bloat": 1, &"monkey": 1,
+	&"rat": 1, &"bat": 1, &"goblin": 1, &"ogreling": 2, &"bloat": 1, &"monkey": 1,
+	&"killer_bee": 1, &"soldier_ant": 1,
 	&"jackal": 2, &"goblin_archer": 2, &"goblin_shieldbearer": 2, &"goblin_pyromaniac": 2,
 	&"goblin_engineer": 2, &"goblin_mystic": 2, &"spitter": 2, &"cave_spider": 2,
-	&"drowned_zombie": 2, &"skeleton": 2,
-	&"goblin_berserker": 3, &"clockwork_hound": 3, &"gear_spider": 3,
+	&"drowned_zombie": 2, &"skeleton": 2, &"centipede": 2,
+	&"goblin_berserker": 3, &"clockwork_hound": 3, &"gear_spider": 3, &"acid_mound": 3,
 	&"brass_sentry": 4, &"bog_monster": 4, &"ogre_cook": 4, &"ogre_shaman": 4, &"mimic": 4,
-	&"repair_drone": 4, &"lamplighter": 4,
+	&"repair_drone": 4, &"lamplighter": 4, &"cockatrice": 4,
 	&"stalker": 5, &"goblin_warchief": 5, &"ogre": 6,
 }
 var _floor_left := 999
@@ -3107,10 +3133,22 @@ func _vault_loot(spots: Array[Vector2i]) -> void:
 	var pool: Array = Items.POOLS[clampi(depth + 1, 1, 5) - 1]
 	var offers: Array[Loot] = []
 	var picks := [[&"weapon", pool[0][0]], [&"armor", pool[1][pool[1].size() - 1]], [&"consumable", Run.bags[&"charm"].draw() if Run.bags.has(&"charm") else &"brew"]]
+	var chosen: Array[Vector2i] = []
 	for pk in picks:
 		if spots.is_empty():
 			break
-		var lt := _loot(pk[0], pk[1], spots.pop_back())
+		var best := spots[0]
+		var best_d := -1.0
+		for c: Vector2i in spots:
+			var min_d := 999.0
+			for prev in chosen:
+				min_d = minf(min_d, Vector2(c - prev).length())
+			if chosen.is_empty() or min_d > best_d:
+				best_d = min_d
+				best = c
+		spots.erase(best)
+		chosen.append(best)
+		var lt := _loot(pk[0], pk[1], best)
 		if pk[0] in [&"weapon", &"armor"]:
 			lt.stack = ItemStack.make(pk[1], 1)
 			lt.stack.known = true
@@ -3475,6 +3513,10 @@ func _on_creature_died(c: Creature) -> void:
 
 
 func _on_player_died() -> void:
+	# something comes back to you when you wake again
+	if OS.get_cmdline_user_args().is_empty() and not Lab.active:
+		Profile.data["memory_due"] = true
+		Profile.save()
 	hud.show_death()
 
 
@@ -3495,6 +3537,7 @@ func _process(delta: float) -> void:
 		_door_acc = 0.0
 	if player_alive() and not _bench:
 		Run.seconds += delta
+		_check_named_sight()
 	if _bench:
 		_bench_say(delta)
 		_bench_poll()
@@ -3505,6 +3548,131 @@ func _process(delta: float) -> void:
 			player.global_position.x += sin(_bench_t * 3.0) * delta * 1.5
 		elif not _bench_off.has("still"):
 			_bench_step(delta)
+
+
+var _cutscene_busy := false
+
+
+func _check_named_sight() -> void:
+	if _cutscene_busy or get_tree().paused or SpellCircle.showing() or DeathFlow.active:
+		return
+	if not OS.get_cmdline_user_args().is_empty() and not Lab.active:
+		return
+	var pc := map.cell_of(player.global_position)
+	for c in creatures:
+		if not (c is Monster) or not c.alive() or (c as Monster).disguised:
+			continue
+		var m := c as Monster
+		if not (m.has_meta(&"named") or m.has_meta(&"grudge_id") or bool(m._def.get("boss", false))):
+			continue
+		if m.has_meta(&"intro_seen"):
+			continue
+		if m._flat_dist(player.global_position) <= 14.0 and line_of_sight(pc, m.cell()):
+			m.set_meta(&"intro_seen", true)
+			_named_cutscene(m)
+			return
+
+
+func _named_cutscene(m: Monster) -> void:
+	if player == null or player.cam == null:
+		return
+	_cutscene_busy = true
+	player.set_meta(&"cutscene_invuln", true)
+	player.set_physics_process(false)
+	if hud:
+		hud.visible = false
+	var from_tf := player.cam.global_transform
+	var look_at := m.global_position + Vector3(0.0, m.head_height * 0.65, 0.0)
+	var to_p := (player.global_position - m.global_position)
+	to_p.y = 0.0
+	var dir := to_p.normalized() if to_p.length() > 0.1 else Vector3.BACK
+	var goal_pos := look_at + dir * 3.6 + Vector3(0.0, 0.75, 0.0)
+	var goal_tf := Transform3D(Basis.looking_at(look_at - goal_pos, Vector3.UP), goal_pos)
+
+	var cam := Camera3D.new()
+	cam.fov = player.cam.fov
+	cam.near = 0.04
+	add_child(cam)
+	cam.global_transform = from_tf
+	cam.make_current()
+
+	var ui := CanvasLayer.new()
+	ui.layer = 18
+	add_child(ui)
+	var view_sz := get_viewport().get_visible_rect().size
+	var bars: Array[ColorRect] = []
+	for y_pos: float in [0.0, view_sz.y - 64.0]:
+		var bar := ColorRect.new()
+		bar.color = Color(0.02, 0.01, 0.02, 0.92)
+		bar.position = Vector2(0, y_pos)
+		bar.size = Vector2(view_sz.x, 64.0)
+		ui.add_child(bar)
+		bars.append(bar)
+	var lbl := GameTheme.label(m.display_name.to_upper(), &"Title54", true)
+	lbl.add_theme_color_override(&"font_color", Color("ffd24a") if not bool(m._def.get("boss", false)) else Color("ff6a4a"))
+	lbl.add_theme_color_override(&"font_outline_color", GameTheme.INK)
+	lbl.add_theme_constant_override(&"outline_size", 10)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.position = Vector2(0, view_sz.y - 140.0)
+	lbl.size = Vector2(view_sz.x, 64.0)
+	ui.add_child(lbl)
+	Sfx.play(&"ui_praise", -2.0, 0.85)
+
+	var tw := create_tween()
+	tw.tween_method(func(k: float) -> void:
+		if is_instance_valid(cam):
+			cam.global_transform = from_tf.interpolate_with(goal_tf, k), 0.0, 1.0, 0.65).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.75)
+	tw.tween_method(func(k: float) -> void:
+		if is_instance_valid(cam):
+			cam.global_transform = goal_tf.interpolate_with(from_tf, k), 0.0, 1.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(player):
+			player.remove_meta(&"cutscene_invuln")
+			player.set_physics_process(true)
+			if is_instance_valid(player.cam):
+				player.cam.make_current()
+		if is_instance_valid(cam):
+			cam.queue_free()
+		if is_instance_valid(ui):
+			ui.queue_free()
+		if hud:
+			hud.visible = true
+		_cutscene_busy = false)
+
+
+func spawn_horror_wall(at_pos := Vector3.INF) -> void:
+	var target_pos := at_pos
+	if target_pos == Vector3.INF:
+		if map == null or map.rooms.is_empty():
+			return
+		var wall_cells: Array[Vector2i] = []
+		for x in range(3, map.w - 3):
+			for y in range(3, map.h - 3):
+				var c := Vector2i(x, y)
+				if map.at(c) == DungeonMap.T.WALL and not map.walkable(c + Vector2i.LEFT) and not map.walkable(c + Vector2i.RIGHT):
+					wall_cells.append(c)
+		if wall_cells.is_empty():
+			return
+		var pick := wall_cells[randi() % wall_cells.size()]
+		target_pos = map.world_of(pick) + Vector3.UP * 1.6
+	var emitter := Node3D.new()
+	emitter.name = "HorrorWallEmitter"
+	emitter.position = target_pos
+	add_child(emitter)
+	var timer := Timer.new()
+	timer.wait_time = randf_range(5.5, 11.0)
+	timer.one_shot = false
+	timer.autostart = true
+	emitter.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if not is_instance_valid(emitter) or not is_instance_valid(player):
+			return
+		if emitter.global_position.distance_to(player.global_position) <= 22.0:
+			Sfx.at(&"roar", emitter.global_position, -4.0, randf_range(0.28, 0.42))
+			Sfx.at(&"screech", emitter.global_position, -10.0, randf_range(0.22, 0.36))
+		timer.wait_time = randf_range(5.5, 11.5))
+	Sfx.at(&"roar", emitter.global_position, -4.0, 0.34)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -3714,7 +3882,7 @@ func _place_stairs() -> void:
 
 
 ## Takes the stairs: keep everything you have, and the next floor is built from the run seed.
-func descend() -> void:
+func descend(in_light := false) -> void:
 	if _leaving or not player_alive():
 		return
 	_leaving = true
@@ -3734,6 +3902,64 @@ func descend() -> void:
 		hud.show_victory()
 		return
 	Run.depth += 1
+	for ck: Variant in Run.charm_cooldowns.keys():
+		var left: int = int(Run.charm_cooldowns[ck]) - 1
+		if left <= 0:
+			Run.charm_cooldowns.erase(ck)
+		else:
+			Run.charm_cooldowns[ck] = left
 	Run.hp = minf(Run.max_hp, Run.hp + 6.0)
+	if hud:
+		hud.set_tutorial_slow(false)
+	Clock.clear(&"tell_tutorial", 0.0)
 	var tree := get_tree()
-	Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth)
+	if in_light and player and is_instance_valid(player) and player._body != null:
+		player.set_physics_process(false)
+		player.set_process(false)
+		player._body.visible = true
+		if player.get(&"_fp") != null:
+			player._fp.visible = false
+		var dcam := Camera3D.new()
+		dcam.fov = 52.0
+		var cam_back := player.global_basis.z
+		cam_back.y = 0.0
+		cam_back = cam_back.normalized() if cam_back.length() > 0.05 else Vector3.BACK
+		var look_target := player.global_position + Vector3(0.0, 0.95, 0.0)
+		var cam_pos := look_target + cam_back * 3.2 + Vector3(0.0, 0.85, 0.0)
+		add_child(dcam)
+		dcam.global_transform = Transform3D(Basis.looking_at(look_target - cam_pos, Vector3.UP), cam_pos)
+		dcam.make_current()
+		var ring := MeshInstance3D.new()
+		var rm := CylinderMesh.new()
+		rm.top_radius = 0.72
+		rm.bottom_radius = 0.72
+		rm.height = 2.0
+		rm.cap_top = false
+		rm.cap_bottom = false
+		ring.mesh = rm
+		var rmat := StandardMaterial3D.new()
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		rmat.albedo_color = Color(0.35, 0.85, 1.0, 0.55)
+		ring.material_override = rmat
+		ring.global_position = player.global_position + Vector3(0, 1.0, 0)
+		add_child(ring)
+		var body_node: Node3D = player._body
+		var start_y := body_node.position.y
+		var start_rot := body_node.rotation.y
+		var tw := create_tween().set_ignore_time_scale(true)
+		tw.set_parallel(true)
+		tw.tween_property(body_node, ^"position:y", start_y + 0.95, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.75, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.set_parallel(false)
+		tw.chain().tween_callback(func() -> void:
+			Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth, 0.50, 0.6))
+		tw.set_parallel(true)
+		tw.tween_property(body_node, ^"position:y", start_y - 2.0, 0.50).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.75 + TAU * 3.5, 0.50).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(ring, ^"scale", Vector3(0.25, 1.5, 0.25), 0.50)
+		tw.tween_property(rmat, ^"albedo_color:a", 0.0, 0.50)
+	else:
+		Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth)

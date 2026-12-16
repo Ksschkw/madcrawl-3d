@@ -191,10 +191,15 @@ func _apply_level_hp() -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	if player.get(&"max_hp") != null and player.get(&"hp") != null:
-		player.max_hp += 2.0
-		player.hp = minf(player.max_hp, player.hp + 2.0)
+		player.max_hp += 6.0
+		player.hp = minf(player.max_hp, player.hp + 6.0)
+		if player.get(&"max_breath") != null and player.get(&"breath") != null:
+			player.max_breath += 1.0
+			player.breath = minf(player.max_breath, player.breath + 1.0)
 		if player.has_signal(&"hp_changed"):
 			player.hp_changed.emit(player.hp, player.max_hp)
+		if player.has_signal(&"breath_changed"):
+			player.breath_changed.emit(player.breath, player.max_breath)
 
 
 func _on_creature_died(c: Creature, by: Node3D, _kind: StringName) -> void:
@@ -228,7 +233,6 @@ func _on_floor_entered(depth: int) -> void:
 	current_depth = depth
 	if depth > 1 and not _visited_floors.has(depth):
 		_visited_floors[depth] = true
-		award(25, &"floor")
 
 
 func _on_room_entered(room_index: int, _kind: StringName) -> void:

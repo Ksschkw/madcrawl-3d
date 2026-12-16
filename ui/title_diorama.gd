@@ -55,9 +55,25 @@ func build(which: int) -> void:
 	cover = which
 	_rng.seed = 41 + which
 	_stage()
+	if cover == 2:
+		_capsule_backdrop()
 	_pile()
 	_hand()
 	_cast()
+
+
+func _capsule_backdrop() -> void:
+	var row := Node3D.new()
+	row.position = Vector3(-0.9, -0.35, -3.1)
+	add_child(row)
+	for tier in 2:
+		for i in 7:
+			var dx := (i - 3) * 1.24
+			var dz := absf(float(i - 3)) * 0.24
+			var p := CapsuleRow.pod(row, Vector3(dx, tier * 3.55, -dz), 100 + tier * 7 + i)
+			var root: Node3D = p.root
+			root.rotation.y = -dx * 0.08
+	_light(Vector3(-0.9, 2.4, -1.6), Color(0.35, 1.0, 0.5), 2.4, 11.0)
 
 
 func leave() -> void:

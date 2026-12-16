@@ -33,6 +33,14 @@ var _awake_scale := Vector3.ZERO
 var _buff_cd := 1.5
 var _shot_cd := 0.0
 var _oil_cd := 0.0
+var _aura_cd := 0.0
+var _nameplate: Label3D
+var _examine_tag: Label3D
+var _last_hit_kind: StringName = &"blunt"
+var _last_hit_thrown := false
+var _corpse_clue := ""
+var _killed_by_name := ""
+var _death_statuses: Array[String] = []
 var _pending_shot := false
 var carried_item: StringName = &""
 var _item_cd := 0.0
@@ -76,12 +84,15 @@ func setup_monster(w: Node, at: Vector2i, the_kind: StringName) -> void:
 	_def = Defs.monster(kind)
 	faction = _def.get("faction", &"beast")
 	display_name = String(_def.get("name", kind))
-	hp = float(_def.get("hp", 10.0))
+	var depth_n := maxi(1, int(w.depth) if w and w.get(&"depth") != null else 1)
+	var hp_scale := 0.75 if (Run.tutorial and depth_n == 1) else (1.0 + float(depth_n - 1) * 0.25)
+	var dmg_scale := 0.75 if (Run.tutorial and depth_n == 1) else (1.0 + float(depth_n - 1) * 0.20)
+	hp = float(_def.get("hp", 10.0)) * hp_scale
 	max_hp = hp
 	poise_max = maxf(24.0, float(_def.get("poise", max_hp * 2.8)))
 	poise = poise_max
 	speed = float(_def.get("speed", 2.4))
-	damage = float(_def.get("dmg", 2.0))
+	damage = float(_def.get("dmg", 2.0)) * dmg_scale
 	reach = float(_def.get("reach", 1.5))
 	sight = float(_def.get("sight", 11.0))
 	head_height = float(_def.get("head_height", 1.2))
@@ -123,6 +134,8 @@ func setup_monster(w: Node, at: Vector2i, the_kind: StringName) -> void:
 		_paint(&"tint", _def.tint)
 	if _def.has("paint"):
 		_paint(&"paint", _def.paint)
+	if bool(_def.get("boss", false)):
+		show_nameplate()
 	var bare := _parts.get_child_count()
 	_extras()
 	if _model and _parts.get_child_count() > bare:
@@ -497,7 +510,7 @@ func _construct_primitives(mid: StringName) -> void:
 func _bestiary_primitives(mid: StringName) -> void:
 	match mid:
 		&"great_cube":
-			Look.part(_parts, Look.box(Vector3(2.2, 2.2, 2.2)), Color("5ed488"), Vector3(0, 1.15, 0), Vector3.ZERO, 0.45)
+			Look.part(_parts, Look.box(Vector3(2.2, 2.2, 2.2)), Color("5ed488"), Vector3(0, 1.1, 0), Vector3.ZERO, 0.45)
 			Look.part(_parts, Look.ball(0.28), Color("d6ceb8"), Vector3(-0.45, 0.95, -0.2)) # suspended skull
 			Look.part(_parts, Look.cyl(0.35, 0.35, 0.08, 10), Props.BRASS, Vector3(0.42, 1.35, 0.1), Vector3(0.6, 0.4, 0.2))
 			Look.part(_parts, Look.box(Vector3(0.18, 0.9, 0.18)), Color("b8aa90"), Vector3(0.35, 0.7, -0.4), Vector3(0.4, 0.1, 0.3))
@@ -825,6 +838,44 @@ func _grip_left(thing: Node3D, upright := false) -> void:
 	_model.socket(&"LeftHand").add_child(thing)
 
 
+func show_nameplate() -> void:
+	if _nameplate and is_instance_valid(_nameplate):
+		_nameplate.text = display_name
+		return
+	_nameplate = Label3D.new()
+	_nameplate.text = display_name
+	_nameplate.font = GameTheme.TITLE
+	_nameplate.font_size = 76
+	_nameplate.pixel_size = 0.0055
+	Look.lettering(_nameplate)
+	_nameplate.outline_size = 18
+	_nameplate.modulate = Color("ffd24a") if not bool(_def.get("boss", false)) else Color("ff6a4a")
+	_nameplate.outline_modulate = Color(0.06, 0.02, 0.02)
+	_nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_nameplate.no_depth_test = true
+	_nameplate.render_priority = 5
+	_nameplate.position = Vector3(0, head_height + 0.55, 0)
+	add_child(_nameplate)
+
+
+func hold_stolen_weapon(wid: StringName) -> void:
+	if Defs.weapons.has(wid):
+		set_meta(&"held_weapon_id", wid)
+	var thing := Items.model_for(&"weapon", wid)
+	if thing == null:
+		return
+	if _model != null:
+		var sock := _model.socket(&"RightHand")
+		if sock != null:
+			var along := sock.to_local(_model.to_global(_model.socket(&"RightForeArm").position)) if _model.socket(&"RightForeArm") else Vector3.DOWN
+			thing.quaternion = Quaternion(Vector3.UP, along.normalized() if along.length() > 0.01 else Vector3.DOWN)
+			thing.position = Vector3(-0.04, 0.02, 0.03)
+			sock.add_child(thing)
+			return
+	thing.position = Vector3(0.45, 1.0, -0.25)
+	_parts.add_child(thing)
+
+
 func _attach_left_arm(thing: Node3D) -> void:
 	if _model == null:
 		_parts.add_child(thing)
@@ -859,14 +910,14 @@ func _spitter() -> void:
 
 
 func _bloat() -> void:
-	Look.part(_parts, Look.ball(0.5), Color("b9a35a"), Vector3(0, 0.8, 0))
-	Look.part(_parts, Look.ball(0.28), Color("d8c46f"), Vector3(0.28, 1.0, 0.1))
-	Look.part(_parts, Look.ball(0.22), Color("d8c46f"), Vector3(-0.25, 0.7, 0.2))
-	Look.part(_parts, Look.ball(0.12), Color("b6e85a"), Vector3(0.0, 1.12, 0.2), Vector3.ZERO, 2.0)
+	Look.part(_parts, Look.ball(0.5), Color("b9a35a"), Vector3(0, 0.52, 0))
+	Look.part(_parts, Look.ball(0.28), Color("d8c46f"), Vector3(0.28, 0.72, 0.1))
+	Look.part(_parts, Look.ball(0.22), Color("d8c46f"), Vector3(-0.25, 0.44, 0.2))
+	Look.part(_parts, Look.ball(0.12), Color("b6e85a"), Vector3(0.0, 0.84, 0.2), Vector3.ZERO, 2.0)
 	for i in 4:
 		var a := TAU * i / 4.0
-		Look.part(_parts, Look.cone(0.05, 0.5), Color("8f7e3c"), Vector3(cos(a) * 0.2, 0.28, sin(a) * 0.2), Vector3(PI, 0, 0))
-	_eyes(Vector3(0, 0.9, -0.42), 0.09, 0.14)
+		Look.part(_parts, Look.cone(0.05, 0.5), Color("8f7e3c"), Vector3(cos(a) * 0.2, 0.22, sin(a) * 0.2), Vector3(PI, 0, 0))
+	_eyes(Vector3(0, 0.62, -0.42), 0.09, 0.14)
 
 
 func _mimic() -> void:
@@ -931,12 +982,17 @@ func _crown(crown_col := Color("d9b53a"), cape_col := Color("8a1f2b"), banner :=
 
 
 func prompt(by: Node3D) -> String:
+	if state == S.DEAD:
+		return "[E] examine body"
 	if disguised:
 		return "[E] Open Chest"
 	return super.prompt(by)
 
 
 func interact(by: Node3D) -> void:
+	if state == S.DEAD and by is Player:
+		_examine_body(by as Player)
+		return
 	if disguised and by is Player:
 		_reveal(true)
 		grudge = by
@@ -1169,10 +1225,34 @@ func _physics_process(delta: float) -> void:
 	_buff_cd -= delta
 	_shot_cd -= delta
 	_oil_cd -= delta
+	_aura_cd -= delta
+	if state != S.DEAD and _aura_cd <= 0.0 and _def.has("aura_inflict") and not statuses.flag(&"cannot_act") and world and world.get(&"player") and world.player.alive():
+		var aura: Array = _def.aura_inflict
+		if _flat_dist(world.player.global_position) <= float(aura[2]):
+			_aura_cd = 0.85
+			world.player.statuses.add(aura[0], float(aura[1]), 1, self)
 	super(delta)
 	_separate(delta)
+	if state != S.DEAD and world and world.has_meta(&"sanctuary") and not bool(_def.get("boss", false)):
+		var sanc: Dictionary = world.get_meta(&"sanctuary")
+		if Time.get_ticks_msec() / 1000.0 < float(sanc.get("until", 0.0)):
+			var sp: Vector3 = sanc.pos
+			var off := Vector2(global_position.x - sp.x, global_position.z - sp.z)
+			var want := float(sanc.r) + hit_radius
+			if off.length() < want:
+				var push := (off.normalized() if off.length_squared() > 0.0001 else Vector2(0, 1)) * want
+				global_position.x = sp.x + push.x
+				global_position.z = sp.z + push.y
 	_submerge(delta)
 	_settle(delta)
+	if state == S.DEAD and _examine_tag != null and is_instance_valid(_examine_tag):
+		var p: Player = world.player if world and world.get(&"player") else null
+		var show_tag: bool = p != null and is_instance_valid(p) and p.hp > 0.0 and (_parts == null or _parts.visible) \
+			and not SpellCircle.showing() and not DeathFlow.active and not CompareCard.open_now \
+			and _flat_dist(p.global_position) <= interact_reach
+		_examine_tag.visible = show_tag
+		if show_tag:
+			_examine_tag.modulate = Color("ffd875") if p.nearest_corpse() == self else Color(0.90, 0.86, 0.74, 0.82)
 	if _guard_shield and state != S.DEAD:
 		_guard(delta)
 	if state != S.DEAD and _def.get("ignites_floor", false) and world and world.get(&"sim"):
@@ -1515,6 +1595,8 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := 
 			world.player.said.emit("%s slips aside!" % display_name)
 		return
 	_kill_push = push
+	_last_hit_kind = kind_of_hit
+	_last_hit_thrown = &"thrown" in props or (from is Pickup)
 	if push.length() < 0.01 and from != null and is_instance_valid(from):
 		_kill_push = (global_position - from.global_position).normalized() * 3.0
 	if disguised:
@@ -1538,6 +1620,14 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind_of_hit := 
 				else:
 					Sfx.at(&"crate", global_position, -2.0, 1.4)
 	super(amount, from, push, kind_of_hit, poise_dmg, zone, props)
+	if _def.get("retaliate_acid", false) and from != null and is_instance_valid(from) and kind_of_hit in [&"cut", &"blunt", &"pierce"] and global_position.distance_to(from.global_position) <= 3.4:
+		if from.has_method(&"take_hit"):
+			from.take_hit(2.5, self, Vector3.ZERO, &"acid")
+		if from.get(&"statuses") != null:
+			from.statuses.add(&"weakened", 6.0, 1, self)
+		if world and world.get(&"player") and from == world.player:
+			world.player.said.emit("Acid splashes back across your weapon! You feel weakened.")
+		Sfx.at(&"spit", global_position, -2.0, 1.2)
 	if state == S.DEAD:
 		return
 	# pulled apart: two come away at three quarters, half and a quarter of its life
@@ -1979,17 +2069,60 @@ func _drop_stolen() -> void:
 
 
 func die(by: Node3D) -> void:
+	if state != S.DEAD and (has_meta(&"grudge_id") or has_meta(&"named")) and not has_meta(&"defied_death") and not bool(_def.get("boss", false)) and rng.randf() < 0.35:
+		set_meta(&"defied_death", true)
+		hp = maxf(4.0, max_hp * 0.25)
+		statuses.add(&"hasted", 7.0, 1, self)
+		state = S.FLEE
+		Sfx.at(&"roar", global_position, 2.0, 1.35)
+		if world and world.get(&"sim"):
+			Effects.apply([{"do": &"gas", "type": &"smoke", "radius": 2.2, "volume": 0.9}], EffectCtx.make(world, self, null, global_position))
+		if world and world.get(&"player"):
+			world.player.said.emit("%s defies death and flees!" % display_name)
+		return
 	var was_alive := state != S.DEAD
+	if was_alive:
+		_death_statuses.clear()
+		for st_id: StringName in statuses.active.keys():
+			_death_statuses.append(String(st_id).replace("_", " ").capitalize())
+		_killed_by_name = "You" if by is Player else (by.display_name if by is Creature else "the dungeon")
 	_end_dart()
 	super(by)
 	if not was_alive:
 		return
+	if has_meta(&"grudge_id") or has_meta(&"named"):
+		Clock.hold(&"rival_kill", 0.14, 0.55)
+		if by is Player:
+			(by as Player).kick_fov(9.0)
+			(by as Player).said.emit("RIVAL FELLED: %s!" % display_name)
+	_corpse_clue = _build_corpse_clue()
+	_ensure_examine_tag()
 	if holds_key and world and world.has_method(&"_loot"):
 		holds_key = false
 		world._loot(&"key", &"key", cell())
 		if world.player:
 			world.player.said.emit("A key clatters free.")
 	_drop_stolen()
+	if has_meta(&"held_weapon_id") and world and world.has_method(&"_loot"):
+		var hwid := StringName(get_meta(&"held_weapon_id"))
+		remove_meta(&"held_weapon_id")
+		if Defs.weapons.has(hwid):
+			var w_loot: Loot = world._loot(&"weapon", hwid, cell())
+			if w_loot != null:
+				if w_loot.stack == null:
+					w_loot.stack = ItemStack.make(hwid)
+				if has_meta(&"held_weapon_enchant"):
+					w_loot.stack.enchant = int(get_meta(&"held_weapon_enchant"))
+				if has_meta(&"held_weapon_runic"):
+					w_loot.stack.runic = StringName(get_meta(&"held_weapon_runic"))
+			if world.player:
+				world.player.said.emit("%s drops its %s!" % [display_name, String(Defs.weapons[hwid].get("name", hwid))])
+	if _nameplate and is_instance_valid(_nameplate):
+		_nameplate.visible = false
+	elif world and world.has_method(&"_loot") and _def.get("gear", &"") in [&"axe", &"warchief", &"cleaver"]:
+		var drop_w: StringName = {&"axe": &"axe", &"warchief": &"war_axe", &"cleaver": &"broadsword"}.get(_def.gear, &"")
+		if drop_w != &"" and (bool(get_meta(&"boss", false)) or kind in [&"goblin_warchief", &"ogre_cook"] or randf() < 0.35):
+			world._loot(&"weapon", drop_w, cell())
 	if _trim:
 		_trim.visible = false      # it does not follow the body down, so it goes
 	if _guard_shield:
@@ -2000,7 +2133,10 @@ func die(by: Node3D) -> void:
 		create_tween().tween_property(_parts, ^"scale", Vector3.ZERO, 0.25)
 	match _def.get("on_death", &""):
 		&"release_gas":
-			_release_gas()
+			_release_gas(&"methane", 3.2)
+			_parts.visible = false
+		&"release_caustic":
+			_release_gas(&"caustic", 2.4)
 			_parts.visible = false
 		&"oil_sparks":
 			Sfx.at(&"burst", global_position, -2.0, 1.3)
@@ -2013,15 +2149,201 @@ func die(by: Node3D) -> void:
 			world.boss_died()
 
 
+func _ensure_examine_tag() -> void:
+	if _examine_tag != null and is_instance_valid(_examine_tag):
+		return
+	_examine_tag = Label3D.new()
+	_examine_tag.text = "[H] Examine"
+	_examine_tag.font = GameTheme.body(800)
+	_examine_tag.font_size = 28
+	_examine_tag.pixel_size = 0.0016
+	Look.lettering(_examine_tag)
+	_examine_tag.outline_size = 12
+	_examine_tag.outline_modulate = Color(0.02, 0.02, 0.03)
+	_examine_tag.modulate = Color("ffd875")
+	_examine_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_examine_tag.no_depth_test = true
+	_examine_tag.fixed_size = true
+	_examine_tag.render_priority = 40
+	_examine_tag.position = Vector3(0.0, 0.78, 0.0)
+	_examine_tag.visible = false
+	add_child(_examine_tag)
+
+
+func _build_corpse_clue() -> String:
+	var cause := ""
+	if _last_hit_thrown:
+		cause = "You remember hurling something sharp at this creature." if _last_hit_kind == &"pierce" else "Dented where something heavy struck it from afar."
+	else:
+		match _last_hit_kind:
+			&"fire", &"burning":
+				cause = "Covered in deep char marks and smelling of scorched soot."
+			&"acid", &"caustic":
+				cause = "Flesh blistered and dissolved by caustic acid."
+			&"shock":
+				cause = "Blackened by branching lightning burns."
+			&"cut":
+				cause = "Slashed open with clean, deep blade wounds."
+			&"pierce":
+				cause = "Pierced clean through with narrow puncture wounds."
+			&"poison", &"poisoned":
+				cause = "Veins darkened around the neck from creeping venom."
+			_:
+				cause = "It looks battered and bludgeoned."
+	var lore := String(_def.get("lore", "")).strip_edges()
+	return cause if lore == "" else "%s\n\n%s" % [cause, lore]
+
+
+func _examine_body(p: Player) -> void:
+	if state != S.DEAD or p == null or not is_instance_valid(p) or p.cam == null:
+		return
+	var tree := get_tree()
+	if tree.paused:
+		return
+	tree.paused = true
+	var from_tf := p.cam.global_transform
+	var look_at := global_position + Vector3(0.0, 0.25, 0.0)
+	var to_p := p.global_position - global_position
+	to_p.y = 0.0
+	var dir := to_p.normalized() if to_p.length() > 0.1 else Vector3.BACK
+	var goal_pos := look_at + dir * 2.1 + Vector3(0.0, 1.15, 0.0)
+	var goal_tf := Transform3D(Basis.looking_at(look_at - goal_pos, Vector3.UP), goal_pos)
+
+	var cam := Camera3D.new()
+	cam.process_mode = Node.PROCESS_MODE_ALWAYS
+	cam.fov = maxf(45.0, p.cam.fov - 12.0)
+	cam.near = 0.04
+	p.world.add_child(cam)
+	cam.global_transform = from_tf
+	cam.make_current()
+
+	var ui := CanvasLayer.new()
+	ui.layer = 22
+	ui.process_mode = Node.PROCESS_MODE_ALWAYS
+	p.world.add_child(ui)
+
+	var panel := PanelContainer.new()
+	panel.theme = GameTheme.make()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.045, 0.065, 0.96)
+	sb.border_color = MapArt.BRASS
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 22
+	sb.content_margin_bottom = 22
+	panel.add_theme_stylebox_override(&"panel", sb)
+	panel.custom_minimum_size = Vector2(560, 0)
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 12)
+	panel.add_child(box)
+
+	var title := GameTheme.label(display_name.to_upper(), &"Title30", true)
+	title.add_theme_color_override(&"font_color", GameTheme.TORCH)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	var sp_name := String(_def.get("name", String(kind).replace("_", " ").capitalize()))
+	var sub := GameTheme.label("%s  •  Slain" % sp_name, &"Small", true)
+	sub.add_theme_color_override(&"font_color", Color("c8bca0"))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+
+	var death_box := PanelContainer.new()
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = Color(0.12, 0.06, 0.07, 0.92)
+	dsb.border_color = Color("b84c3c")
+	dsb.set_border_width_all(2)
+	dsb.set_corner_radius_all(8)
+	dsb.content_margin_left = 18
+	dsb.content_margin_right = 18
+	dsb.content_margin_top = 12
+	dsb.content_margin_bottom = 12
+	death_box.add_theme_stylebox_override(&"panel", dsb)
+	var dcol := VBoxContainer.new()
+	dcol.add_theme_constant_override(&"separation", 6)
+	death_box.add_child(dcol)
+
+	var cod_hdr := GameTheme.label("CAUSE OF DEATH", &"Small", true)
+	cod_hdr.add_theme_color_override(&"font_color", Color("ff8e72"))
+	dcol.add_child(cod_hdr)
+
+	var blow_desc := "thrown %s" % String(_last_hit_kind) if _last_hit_thrown else String(_last_hit_kind)
+	var killer_txt := _killed_by_name if _killed_by_name != "" else "the dungeon"
+	var fatal := GameTheme.label("Felled by %s (%s)" % [killer_txt, blow_desc], &"Body24", true)
+	fatal.add_theme_color_override(&"font_color", Color("ffe8c2"))
+	dcol.add_child(fatal)
+
+	var clue_full := _corpse_clue if _corpse_clue != "" else _build_corpse_clue()
+	var parts := clue_full.split("\n\n", false, 1)
+	var wounds := GameTheme.label(parts[0], &"Small", true)
+	wounds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wounds.add_theme_color_override(&"font_color", Color("e4d6b8"))
+	dcol.add_child(wounds)
+
+	if not _death_statuses.is_empty():
+		var aff := GameTheme.label("Afflictions at death: " + ", ".join(_death_statuses), &"Small", true)
+		aff.add_theme_color_override(&"font_color", Color("d8a0ff"))
+		dcol.add_child(aff)
+	box.add_child(death_box)
+
+	if parts.size() > 1 and parts[1].strip_edges() != "":
+		var lore_lbl := GameTheme.label(parts[1], &"Small", true)
+		lore_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lore_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lore_lbl.add_theme_color_override(&"font_color", Color("b8aa8e"))
+		box.add_child(lore_lbl)
+
+	var close_btn := Button.new()
+	close_btn.text = "[H / Esc / Enter] Close"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	box.add_child(close_btn)
+	ui.add_child(panel)
+
+	var closer := _CorpseCloser.new()
+	closer.process_mode = Node.PROCESS_MODE_ALWAYS
+	closer.on_close = func() -> void:
+		if is_instance_valid(p) and is_instance_valid(p.cam):
+			p.cam.make_current()
+		if is_instance_valid(cam):
+			cam.queue_free()
+		if is_instance_valid(ui):
+			ui.queue_free()
+		tree.paused = false
+	close_btn.pressed.connect(closer.on_close)
+	ui.add_child(closer)
+
+	var tw := cam.create_tween().set_ignore_time_scale(true)
+	tw.tween_method(func(k: float) -> void:
+		if is_instance_valid(cam):
+			cam.global_transform = from_tf.interpolate_with(goal_tf, k), 0.0, 1.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+class _CorpseCloser extends Node:
+	var on_close: Callable
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_H]:
+				get_viewport().set_input_as_handled()
+				if on_close.is_valid():
+					on_close.call()
+
+
 ## A burst bloat leaves a cloud of swamp gas: harmless alone, a bomb beside a flame.
-func _release_gas() -> void:
+func _release_gas(gas_kind: StringName = &"methane", radius := 3.2) -> void:
 	Sfx.at(&"burst", global_position, 0.0, 0.9)
 	var c := cell()
-	for dy in range(-3, 4):
-		for dx in range(-3, 4):
+	var span := ceili(radius)
+	for dy in range(-span, span + 1):
+		for dx in range(-span, span + 1):
 			var n := c + Vector2i(dx, dy)
-			if Vector2(dx, dy).length() <= 3.2:
-				world.sim.add_gas(n, &"methane", 1.0 - Vector2(dx, dy).length() * 0.12)
+			if Vector2(dx, dy).length() <= radius:
+				world.sim.add_gas(n, gas_kind, 1.0 - Vector2(dx, dy).length() * 0.14)
 
 
 func _ground_y() -> float:
@@ -2239,7 +2561,7 @@ func _fly_toward(h: float, delta: float) -> void:
 
 ## The stalker only moves while nobody is looking at it.
 func _follow_path(delta: float) -> void:
-	if _def.get("freeze_watched", false) and _watched():
+	if _def.get("freeze_watched", false) and not has_meta(&"no_freeze_watched") and state != S.FOLLOW and faction != &"player" and _watched():
 		_moving = false
 		return
 	super(delta)

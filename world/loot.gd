@@ -94,7 +94,7 @@ func _build() -> void:
 	_light.position.y = 1.0 if _floating else 0.35
 	add_child(_light)
 	_label = Label3D.new()
-	_label.text = title()
+	_label.text = title() + ("\n[CHOOSE ONE]" if not altar_mates.is_empty() else "")
 	_label.font = GameTheme.TITLE
 	_label.font_size = 56
 	_label.pixel_size = 0.0045
@@ -281,7 +281,10 @@ func take(p: Player) -> void:
 		if is_instance_valid(o) and o != self:
 			o.queue_free()
 	altar_mates.clear()
-	match kind:
+	var real_kind := kind
+	if real_kind in [&"weapon", &"armor"] and Defs.item(id).get("cat", &"") not in [&"weapon", &"armour"]:
+		real_kind = &"consumable"
+	match real_kind:
 		&"weapon", &"armor":
 			var def := Defs.item(id)
 			var slot := &"weapon" if kind == &"weapon" else (&"offhand" if bool(def.get("off_hand", false)) else &"armour")

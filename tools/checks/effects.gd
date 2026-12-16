@@ -324,7 +324,7 @@ func _run_items() -> void:
 	Run.new_run(78)
 	var w_item := ItemStack.make(&"firebolt")
 	w_item.affix = &"overcharged"
-	_check("display_name_unknown_wand", Run.display_name(w_item).begins_with("Overcharged ") and Run.display_name(w_item).ends_with(" wand"))
+	_check("display_name_always_known_wand", Run.display_name(w_item) == "Overcharged Wand of Firebolt")
 	Run.identify_stack(w_item)
 	_check("display_name_known_wand", Run.display_name(w_item) == "Overcharged Wand of Firebolt")
 	for sample_id: StringName in [&"enchanting", &"firebolt", &"combustion", &"ration", &"seed_bloodwort", &"shield", &"darts"]:

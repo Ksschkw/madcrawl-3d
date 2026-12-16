@@ -16,7 +16,7 @@ const ALL := {
 	&"land_mine": {"name": "Land Mine", "depth": 4, "uses": 1, "look": &"mine", "say": "KAABLAMM! A land mine!",
 		"fx": [{"do": &"explode", "power": 2.5}]},
 	&"rolling_boulder": {"name": "Rolling Boulder", "depth": 3, "uses": 1, "look": &"groove", "say": "Click! Something heavy starts to roll."},
-	&"sleep_gas": {"name": "Sleeping Gas", "depth": 2, "uses": 1, "look": &"grate", "tint": Color("9a7ae0"), "say": "A cloud of gas puts you to sleep!",
+	&"sleep_gas": {"name": "Paralysis Gas", "depth": 2, "uses": 1, "look": &"grate", "tint": Color("9a7ae0"), "say": "A cloud of purple gas paralyses you!",
 		"fx": [{"do": &"gas", "type": &"paralysis", "radius": 2.0, "volume": 0.9}]},
 	&"rust": {"name": "Rust Trap", "depth": 2, "uses": 2, "look": &"grate", "tint": Color("b8652a"), "say": "A gush of rusty water hits you!"},
 	&"fire": {"name": "Fire Trap", "depth": 2, "uses": 3, "look": &"scorch", "say": "A tower of flame erupts!",

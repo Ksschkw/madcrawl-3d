@@ -33,13 +33,13 @@ func _ready() -> void:
 	var player: Player = load("res://player/player.tscn").instantiate()
 	Run.give_to(player)
 	_check("the player is given the pack", player.weapon_id == &"club" and player.armor_id == &"rags"
-		and player.pack.count(&"brew") == 1 and player.pack.slots == 10)
+		and player.pack.count(&"brew") == 1 and player.pack.slots == 24)
 	var axe := ItemStack.make(&"axe")
 	axe.enchant = 2
 	var old := player.swap_equipped(&"weapon", axe)
 	_check("swapping hands back the old weapon", old.id == &"club" and player.weapon_id == &"axe"
 		and player.pack.find(&"club") == null)
-	for i in 14:
+	for i in 26:
 		player.pack.add(ItemStack.make(&"dagger"))
 	_check("over capacity burdens", player.statuses.has(&"burdened"))
 	while player.pack.find(&"dagger"):

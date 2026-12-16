@@ -1,13 +1,31 @@
-# Godot import cache
+# Godot import cache & credentials
 .godot/
+export_credentials.cfg
 
 # Exported web build (deployed to Vercel, not versioned)
 build/*
 !build/.gdignore
 
-# Raw generation output: large source images and models, kept on disk only
+# Raw generation output & reference material: kept on disk only
 raw/*
 !raw/.gdignore
+references/
+reference/
+ref/
+
+# Smash The Mesh & tool caches
+stm_cache/
+__pycache__/
+*.pyc
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*.log
+.vscode/
+.idea/
 
 # Secrets and local settings
 .env*

@@ -155,6 +155,7 @@ func _build() -> void:
 	col.add_child(tabs)
 	_items_tab(_page(tabs, "Items"))
 	_monsters_tab(_page(tabs, "Monsters"))
+	_upgrades_tab(_page(tabs, "Upgrades"))
 	_scenes_tab(_page(tabs, "Scenarios"))
 	_you_tab(_page(tabs, "You"))
 
@@ -292,6 +293,39 @@ func _monsters_tab(page: VBoxContainer) -> void:
 			spawn(id)))
 
 
+func _upgrades_tab(page: VBoxContainer) -> void:
+	var quick := _section(page, "LEVEL & POINTS")
+	quick.add_child(_button("+1 Level (open card)", func() -> void:
+		var xp: XpSystem = world.player.xp_sys
+		xp.award(xp.xp_to_next(xp.level), &"lab")
+		close()
+		LevelUpCard.show_for(world.player), GameTheme.TORCH))
+	quick.add_child(_button("+1 Skill Point", func() -> void:
+		world.player.xp_sys.points += 1
+		world.player.xp_sys.points_changed.emit(world.player.xp_sys.points)
+		_say("Skill points: %d" % world.player.xp_sys.points)))
+	quick.add_child(_button("Open Level Card [K]", func() -> void:
+		close()
+		LevelUpCard.show_for(world.player)))
+	for branch: StringName in SkillData.BRANCHES:
+		var binfo: Dictionary = SkillData.branch_info(branch)
+		var bcol: Color = binfo.get("color", GameTheme.RUNE)
+		var sec := _section(page, String(binfo.get("title", branch)).to_upper() + " — " + String(binfo.get("subtitle", "")))
+		for id: StringName in SkillData.ALL:
+			var sdef: Dictionary = SkillData.ALL[id]
+			if sdef.get("branch", &"") != branch:
+				continue
+			sec.add_child(_button(String(sdef.get("name", _nice(id))), func() -> void:
+				var xp: XpSystem = world.player.xp_sys
+				xp.unlocked_nodes[id] = true
+				xp.points += 1
+				if xp.learn(id):
+					_say("%s -> Rank %d/%d" % [sdef.get("name", id), xp.rank(id), int(sdef.get("ranks", 1))])
+				else:
+					xp.points = maxi(0, xp.points - 1)
+					_say("%s already maxed or needs more %s points." % [sdef.get("name", id), branch]), bcol))
+
+
 func _scenes_tab(page: VBoxContainer) -> void:
 	var gas := _section(page, "GAS AND FIRE  (a cloud ahead of you, then set it alight)")
 	for id: StringName in SubstanceData.GAS:
@@ -307,6 +341,11 @@ func _scenes_tab(page: VBoxContainer) -> void:
 	gas.add_child(_button("SET IT ALIGHT", func() -> void:
 		close()
 		light(), Color("ffb648")))
+	gas.add_child(_button("Distant Horror Wall", func() -> void:
+		close()
+		if world.has_method(&"spawn_horror_wall"):
+			world.spawn_horror_wall(world.player.global_position + (-world.player.global_basis.z * 7.0))
+			_say("Distant horror sound placed behind the wall."), Color("c48cff")))
 	var rooms := _section(page, "SPECIAL ROOMS  (one is built and you are stood in it)")
 	for id: StringName in SpecialRoom.ALL:
 		rooms.add_child(_button(_nice(id), func() -> void:
@@ -325,6 +364,10 @@ func _scenes_tab(page: VBoxContainer) -> void:
 	var floors := _section(page, "GO TO FLOOR  (keeps your pack)")
 	for n in range(1, Run.MAX_DEPTH + 1):
 		floors.add_child(_button("Floor %d" % n, go_floor.bind(n)))
+	var tools := _section(page, "TOOLS")
+	tools.add_child(_button("Font Lab", func() -> void:
+		close()
+		world.add_child(load("res://ui/font_lab.gd").new()), GameTheme.RUNE))
 
 
 func _you_tab(page: VBoxContainer) -> void:

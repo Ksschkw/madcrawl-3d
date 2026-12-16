@@ -21,6 +21,7 @@ var _path := PackedVector2Array()
 var _path_i := 0
 var _repath := 0.0
 var _noted_items := {}
+var _spotted: Node3D
 var _item: Node3D          ## something seen that we are on the way over to
 var _graph: WalkGraph
 var _goal := Vector2i(-1, -1)   ## the unexplored cell being walked to
@@ -162,6 +163,8 @@ func step(delta: float) -> void:
 	_hp_was = player.hp
 	var danger := _danger_check()
 	if danger != "":
+		if is_instance_valid(_spotted):
+			_look_at(_spotted.global_position + Vector3.UP * (float(_spotted.get(&"head_height")) * 0.6 if _spotted.get(&"head_height") != null else 0.7))
 		stop(danger)
 		return
 	if _item == null or not is_instance_valid(_item):
@@ -253,12 +256,21 @@ func _arrive() -> void:
 	var item := _item
 	_item = null
 	_noted_items[item.get_instance_id()] = true
-	var to := item.global_position - player.global_position
-	if Vector2(to.x, to.z).length() > 0.1:
-		player.rotation.y = atan2(-to.x, -to.z)
+	_look_at(item.global_position + Vector3.UP * 0.35)
 	_mark(item)
 	Sfx.play(&"ui_pick", 0.0, 1.25)
 	stop("found %s — E to take it, X to walk on" % _name_of(item))
+
+
+func _look_at(at: Vector3) -> void:
+	var to := at - player.head.global_position
+	var flat := Vector2(to.x, to.z).length()
+	if flat > 0.1:
+		var want_yaw := atan2(-to.x, -to.z)
+		var want_pitch := clampf(atan2(to.y, flat), -0.65, 0.65)
+		var tw := player.create_tween().set_parallel()
+		tw.tween_method(func(a: float) -> void: player.rotation.y = a, player.rotation.y, wrapf(want_yaw - player.rotation.y, -PI, PI) + player.rotation.y, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(player.head, ^"rotation:x", want_pitch, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 ## A gold arrow bobbing over a thing auto-explore has shown you.
@@ -341,11 +353,13 @@ func _nowhere() -> String:
 
 
 func _danger_check() -> String:
+	_spotted = null
 	var w := player.world
 	var here: Vector2i = w.map.cell_of(player.global_position)
 	for c: Creature in w.creatures:
 		if c.alive() and c is Monster and not (c as Monster).disguised and c.hostile_to.has(&"player"):
 			if c._flat_dist(player.global_position) < 12.0 and w.line_of_sight(here, c.cell()):
+				_spotted = c
 				return "spotted " + c.display_name
 	return ""
 

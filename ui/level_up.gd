@@ -24,7 +24,7 @@ static func offer(xp: XpSystem) -> Array[StringName]:
 	if xp == null or xp.points <= 0:
 		return pool
 	for id: StringName in SkillData.ALL:
-		if xp.can_learn(id):
+		if xp.can_learn(id) and not SkillData.is_active(id):
 			pool.append(id)
 	pool.shuffle()
 	var out: Array[StringName] = []
@@ -59,6 +59,7 @@ func _ready() -> void:
 	add_child(_root)
 	var shade := ColorRect.new()
 	shade.color = Color(0.03, 0.015, 0.05, 0.62)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(shade)
 	var view := get_viewport().get_visible_rect().size
@@ -114,7 +115,7 @@ func _deal() -> void:
 		c.size = Vector2(350, 350)
 		c.pivot_offset = c.size * 0.5
 		c.position = Vector2(view.x * 0.5 + (i - (ids.size() - 1) * 0.5) * 410.0, view.y * 0.5 + 24.0) - c.size * 0.5
-		c.pressed.connect(choose.bind(i))
+		c.pressed.connect(choose.bind(i, true))
 		c.set_meta(&"id", id)
 		_root.add_child(c)
 		_choices.append(c)
@@ -127,9 +128,19 @@ func _deal() -> void:
 
 func _process(delta: float) -> void:
 	_age += delta / maxf(Engine.time_scale, 0.02)
+	if not _closing and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		for i in _choices.size():
+			var c := _choices[i]
+			if is_instance_valid(c) and c._has_point(c.get_local_mouse_position()):
+				choose(i, true)
+				get_viewport().set_input_as_handled()
+				return
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match (event as InputEventKey).physical_keycode:
@@ -147,8 +158,9 @@ func _input(event: InputEvent) -> void:
 
 
 ## Takes medal `i`. A key pressed in the first moment was meant for the fight, not for this.
-func choose(i: int) -> void:
-	if _closing or _picking or _age < 0.45 or i < 0 or i >= _choices.size():
+func choose(i: int, from_mouse := false) -> void:
+	var min_age := 0.12 if from_mouse else 0.45
+	if _closing or _picking or _age < min_age or i < 0 or i >= _choices.size():
 		return
 	var id: StringName = _choices[i].get_meta(&"id")
 	if not player.xp_sys.learn(id):
@@ -156,10 +168,8 @@ func choose(i: int) -> void:
 	_picking = true
 	Sfx.play(&"unlock", -2.0, 1.4)
 	player.kick_fov(6.0)
-	if SkillData.is_active(id) and player.quick.find(id) < 0:
-		# onto the first free key, or the last one
-		var slot := player.quick.find(&"")
-		player.bind_quick(slot if slot >= 0 else 3, id)
+	if SkillData.is_active(id):
+		player.said.emit("New ability in TAB -> Actions (press 1-4 over it to bind).")
 	var tw := create_tween().set_ignore_time_scale(true).set_parallel()
 	for k in _choices.size():
 		var c := _choices[k]

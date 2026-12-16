@@ -71,6 +71,19 @@ class Face extends Control:
 		front.draw_arc(north, 19.0, 0, TAU, 28, MapArt.BRASS, 3.0, true)
 		_centred("N", north + Vector2(0, 11), 30, GameTheme.TORCH)
 
+		# blue pointer to stairs when seen; gold pointers to locked doors
+		if explored.has(world.map.exit):
+			var sp := to_px * (Vector2(world.map.exit) + Vector2(0.5, 0.5))
+			_rim_pointer(sp - CENTRE, Color(0.28, 0.78, 1.0))
+		var seen_doors := {}
+		for dw: Node in world.view.doors.values():
+			if dw is Doorway and not seen_doors.has(dw):
+				seen_doors[dw] = true
+				var door := dw as Doorway
+				if door.kind == &"vault" and not door._gone:
+					var dp := to_px * Vector2(door.global_position.x, door.global_position.z)
+					_rim_pointer(dp - CENTRE, Color(1.0, 0.82, 0.22))
+
 		# the floor, on a bold ribbon banner
 		var banner := PackedVector2Array([Vector2(56, 402), Vector2(384, 402), Vector2(364, 430), Vector2(384, 458),
 			Vector2(56, 458), Vector2(76, 430)])
@@ -80,6 +93,20 @@ class Face extends Control:
 		_centred("FLOOR %d / %d" % [Run.depth, Run.MAX_DEPTH], Vector2(220, 444), 42, GameTheme.RUNE)
 		_count(&"gold", player.gold, Vector2(138, 491), GameTheme.TORCH)
 		_count(&"key", player.keys, Vector2(302, 491), GameTheme.RUNE if player.keys > 0 else Color(1, 0.94, 0.84, 0.45))
+
+	func _rim_pointer(offset: Vector2, color: Color) -> void:
+		if offset.length_squared() < 4.0:
+			return
+		var dir := offset.normalized()
+		var side := dir.orthogonal()
+		var tip := CENTRE + dir * (R + 8.0)
+		var base := CENTRE + dir * (R - 14.0)
+		var pts := PackedVector2Array([tip, base + side * 10.0, base - side * 10.0])
+		var edge := pts.duplicate()
+		edge.append(pts[0])
+		front.draw_colored_polygon(pts, color)
+		front.draw_polyline(edge, Color.BLACK, 3.0, true)
+
 
 	func _count(icon: StringName, n: int, at: Vector2, color: Color) -> void:
 		var pill := StyleBoxFlat.new()

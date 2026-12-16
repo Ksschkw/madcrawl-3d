@@ -64,8 +64,9 @@ func place(real: float, jolt_px := 0.0) -> void:
 	var tall := 2.0 * DISTANCE * tan(deg_to_rad(cam.fov) * 0.5)
 	var wide := tall * view.x / maxf(view.y, 1.0)
 	var share := clampf(740.0 * tall_share / maxf(DisplayServer.window_get_size().y, 1.0), tall_share, tall_share * 1.24)
-	var height := tall * share
-	var half := Vector2(height * _px.x / _px.y, height) * 0.5
+	var aspect := float(_px.x) / maxf(float(_px.y), 1.0)
+	var height := minf(tall * share, (wide * 0.36) / aspect)
+	var half := Vector2(height * aspect, height) * 0.5
 
 	var facing := Vector2(player.rotation.y, cam.rotation.x + player.head.rotation.x)
 	if _facing == Vector2.INF:

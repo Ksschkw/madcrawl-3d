@@ -224,8 +224,6 @@ func _process(delta: float) -> void:
 	if not _entered and map.inside(here) and map.room_id[map.idx(here)] == room_index + 1:
 		_entered = true
 		world.player.said.emit(String(ALL[kind][1]))
-		if kind == &"ambush":
-			get_tree().create_timer(1.6).timeout.connect(_next_wave)
 	if _had_prize and (not is_instance_valid(_prize) or _moved_off(_prize)):
 		_had_prize = false
 		# only your own hand on the prize: not a blast, a thief or a settling from across the floor

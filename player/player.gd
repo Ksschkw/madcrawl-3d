@@ -49,6 +49,10 @@ var shield_id: StringName:
 	get:
 		return _equipped_id(&"offhand", &"")
 var off_hand: Node3D           ## held item (torch, chicken, mug...) in the left hand
+var poly_kind: StringName = &""
+var _poly_t := 0.0
+var _poly_saved := {}
+var _poly_node: Node3D
 var statuses: StatusSet
 var mouse_sens := 0.0025
 
@@ -98,6 +102,9 @@ var _cam_pivot := Vector3.ZERO  ## the third-person camera follows a little behi
 var _cam_reach := 1.0           ## how far out of its full distance the walls let it be
 var _body_r: Node3D             ## things held in the body's hands
 var _body_l: Node3D
+const HAND_R := preload("res://player/models/hand_l.glb")
+const HAND_L := preload("res://player/models/hand_r.glb")
+
 const TP_OFFSET := Vector3(0.85, 0.5, 3.3)
 const TP_LETTERING := 1.6     ## world text is this much bigger seen from behind
 const TP_WHEEL := Vector3(0.9, 0.3, 0.48)     ## TP_OFFSET's share while the wheel is up: over the shoulder
@@ -105,7 +112,7 @@ const WHEEL_ASIDE := 0.34                     ## the wheel stands this far right
 const WHEEL_TURN := -0.34                     ## and turns a little to face you
 const GHOST_ALPHA := 0.85                     ## how much of you shows over the wheel
 ## the hands rig sits a little up and in, so the fists closed round the handles are on screen
-const HANDS_REST := Vector3(-0.03, 0.15, 0.03)
+const HANDS_REST := Vector3(-0.03, 0.2, 0.03)
 var _tp_seen_swing := 0
 var _swing_t := 0.0
 var _swing_no := 0              ## goes up with every blow, for the third-person body
@@ -124,7 +131,7 @@ var _hurt_flash := 0.0
 var _burden_t := 0.0    ## seconds spent in armour of Burden, which grows heavier
 var _leg: Node3D
 var _was_on_floor := true
-var _lock_marker: Label3D
+var _lock_marker: MeshInstance3D
 var _flick := 0.0
 var _fov_kick := 0.0
 var zoom := 0.0                  ## degrees the view has closed in (weapon compare)
@@ -225,7 +232,7 @@ func _ready() -> void:
 		var ltw := flash.create_tween().set_ignore_time_scale(true).set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 		ltw.tween_property(flash, ^"light_energy", 0.0, 0.55)
 		ltw.tween_callback(flash.queue_free)
-		if OS.get_cmdline_user_args().is_empty() and hp > 0.0 and skill_spell:
+		if (OS.get_cmdline_user_args().is_empty() or Lab.active) and hp > 0.0 and skill_spell:
 			_open_level_up_deferred.call_deferred())
 	vitals = VitalsProjection.new(self)
 	cam.add_child(vitals)
@@ -246,9 +253,6 @@ func _build_hands() -> void:
 	hands.add_child(_left_anchor)
 	_grip_l = _gauntlet(-1.0)
 	_left_anchor.add_child(_grip_l)
-	var torch := Props.torch(true)
-	hold(torch)
-	_light_own_torch(torch)
 	_right.scale = Vector3.ONE * 0.62
 	_left_anchor.scale = Vector3.ONE * 0.62
 	var fill := OmniLight3D.new()
@@ -270,31 +274,15 @@ func _build_hands() -> void:
 
 ## A first-person armoured hand closed round a handle that runs along its local Y at the origin,
 ## with the forearm reaching back out of the bottom corner of the screen. `side` 1 right, -1 left.
+## The gauntlet of the title screen, cut from its sword (tools/art/hand.py).
 func _gauntlet(side: float) -> Node3D:
 	var g := Node3D.new()
 	g.name = "Gauntlet"
-	var steel := Color("8d939c")
-	var dark := Color("4a4e55")
-	var leather := Color("5e3d27")
-	# back of the hand on the outside of the grip, knuckle plate across the front
-	Look.part(g, Look.box(Vector3(0.05, 0.125, 0.1)), steel, Vector3(side * 0.052, 0.0, 0.012))
-	Look.part(g, Look.box(Vector3(0.034, 0.13, 0.05)), dark, Vector3(side * 0.03, 0.0, -0.05))
-	# four fingers wrapped round the handle, tips tucked in on the palm side
-	for i in 4:
-		var y := 0.046 - i * 0.031
-		Look.part(g, Look.box(Vector3(0.07, 0.027, 0.034)), leather, Vector3(0.0, y, -0.04))
-		Look.part(g, Look.box(Vector3(0.03, 0.025, 0.05)), leather, Vector3(-side * 0.038, y, -0.012))
-	# thumb hooked over the top of the fingers
-	Look.part(g, Look.box(Vector3(0.03, 0.03, 0.08)), leather, Vector3(-side * 0.028, 0.072, -0.018), Vector3(0.0, side * 0.5, 0.0))
-	# wrist cuff, plated forearm and red sleeve running back towards the camera
-	var arm := Vector3(side * 0.28, -0.05, 1.0).normalized()
-	var rot := Vector3(PI * 0.5 - asin(arm.y), atan2(arm.x, arm.z), 0.0)
-	var wrist := Vector3(side * 0.045, -0.005, 0.07)
-	Look.part(g, Look.cyl(0.072, 0.066, 0.09, 10), Props.BRASS, wrist + arm * 0.05, rot)
-	Look.part(g, Look.cyl(0.058, 0.068, 0.5, 10), steel, wrist + arm * 0.33, rot)
-	Look.part(g, Look.box(Vector3(0.05, 0.03, 0.3)), dark, wrist + arm * 0.3 + Vector3(side * 0.05, 0.03, 0.0), Vector3(0.0, rot.y, 0.0))
-	Look.part(g, Look.cyl(0.08, 0.085, 0.5, 10), Color("8c2a22"), wrist + arm * 0.8, rot)
-	Look.outline(g, 0.006)
+	var hand: Node3D = (HAND_R if side > 0.0 else HAND_L).instantiate()
+	g.add_child(hand)
+	for mi: MeshInstance3D in hand.find_children("*", "MeshInstance3D", true, false):
+		mi.material_overlay = Look.ink(0.005)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return g
 
 
@@ -624,6 +612,8 @@ func can_do(s: ItemStack, use: StringName) -> bool:
 		return false
 	if use == &"zap" and s.charges <= 0:
 		return false
+	if use == &"use" and s.def().get("cat") == &"charm" and int(Run.charm_cooldowns.get(s.id, 0)) > 0:
+		return false
 	# what you already hold or wear cannot be put on again
 	return not (use in [&"wield", &"wear"] and s.uid in equipped.values())
 
@@ -636,7 +626,18 @@ func primary_use(s: ItemStack) -> StringName:
 	return &""
 
 
+func _blocked_by_status() -> bool:
+	if statuses.flag(&"cannot_act"):
+		_shake = maxf(_shake, 0.45)
+		Sfx.play(&"ui_pick", 2.0, 0.32)
+		said.emit("You cannot move!")
+		return true
+	return false
+
+
 func use_stack(uid: int, use: StringName) -> void:
+	if _blocked_by_status():
+		return
 	var s := pack.get_uid(uid)
 	if not can_do(s, use):
 		return
@@ -683,6 +684,137 @@ func use_stack(uid: int, use: StringName) -> void:
 				(focus as Shrine).interact(self)
 			else:
 				said.emit("take this to a Shrine")
+		&"use":
+			_use_charm(s)
+
+
+func _use_charm(s: ItemStack) -> void:
+	var left := int(Run.charm_cooldowns.get(s.id, 0))
+	if left > 0:
+		said.emit("%s cooling down (%d floor%s)" % [Run.display_name(s), left, "" if left == 1 else "s"])
+		return
+	var def := s.def()
+	var on_use: Array = def.get("on_use", [])
+	if on_use.is_empty():
+		return
+	var ctx := EffectCtx.make(world, self, self, global_position)
+	ctx.item = def
+	ctx.power = 1.0 + 0.25 * float(maxi(0, charm_power(s.id) - 1))
+	Effects.apply(on_use, ctx)
+	var cd := int(def.get("cd_floors", 1))
+	Run.charm_cooldowns[s.id] = cd
+	Sfx.play(&"perk", 0.0, 1.15)
+	said.emit("%s invoked! (Ready in %d floor%s)" % [Run.display_name(s), cd, "" if cd == 1 else "s"])
+	pack.changed.emit()
+
+
+func is_polymorphed() -> bool:
+	return poly_kind != &""
+
+
+func start_polymorph(kind: StringName, secs: float) -> void:
+	if not Defs.monsters.has(kind):
+		return
+	if poly_kind == &"":
+		_poly_saved = {
+			"max_hp": max_hp,
+			"hp_ratio": clampf(hp / maxf(max_hp, 1.0), 0.1, 1.0),
+			"strength": strength,
+			"walk_speed": walk_speed,
+		}
+	if is_instance_valid(_poly_node):
+		_poly_node.queue_free()
+		_poly_node = null
+	poly_kind = kind
+	_poly_t = maxf(6.0, secs)
+	var mdef := Defs.monster(kind)
+	var ratio: float = clampf(hp / maxf(max_hp, 1.0), 0.1, 1.0)
+	max_hp = maxf(24.0, float(mdef.get("hp", 30.0)) * 1.4)
+	hp = maxf(2.0, max_hp * ratio)
+	strength = maxi(4, roundi(float(mdef.get("dmg", 4.0)) * 1.1))
+	walk_speed = clampf(float(mdef.get("speed", 3.2)) * 1.45, 3.6, 7.2)
+	if _body_model:
+		_body_model.visible = false
+	_poly_node = Monster.figure(kind)
+	if _poly_node and _body:
+		_body.add_child(_poly_node)
+	hp_changed.emit(hp, max_hp)
+	kick_fov(10.0)
+	Sfx.play(&"perk", 2.0, 0.75)
+	said.emit("You transform into a %s!" % String(mdef.get("name", kind)))
+
+
+func end_polymorph() -> void:
+	if poly_kind == &"":
+		return
+	var ratio := clampf(hp / maxf(max_hp, 1.0), 0.1, 1.0)
+	poly_kind = &""
+	_poly_t = 0.0
+	if not _poly_saved.is_empty():
+		max_hp = float(_poly_saved.get("max_hp", 20.0))
+		hp = maxf(1.0, max_hp * ratio)
+		strength = int(_poly_saved.get("strength", 4))
+		walk_speed = float(_poly_saved.get("walk_speed", 4.6))
+		_poly_saved.clear()
+	if is_instance_valid(_poly_node):
+		_poly_node.queue_free()
+		_poly_node = null
+	if _body_model:
+		_body_model.visible = true
+	hp_changed.emit(hp, max_hp)
+	Sfx.play(&"ui_pick", 0.0, 0.85)
+	said.emit("You shift back into your own skin!")
+
+
+func poly_abilities() -> Array:
+	match poly_kind:
+		&"ogre":
+			return [
+				{"name": "Boulder Slam", "icon": &"weapon", "color": Color("ff8c3a"), "note": "Smash the ground, knocking foes away.", "effects": [{"do": &"knock", "radius": 4.5, "force": 13.0, "up": 4.5}, {"do": &"damage", "radius": 4.0, "amount": 8.0, "kind": &"blunt"}]},
+				{"name": "Terrifying Roar", "icon": &"warchief", "color": Color("ffd24a"), "note": "Roar to scatter nearby enemies.", "effects": [{"do": &"status", "id": &"afraid", "secs": 6.0, "radius": 8.0}, {"do": &"noise", "loud": 20.0}]},
+			]
+		&"cave_spider":
+			return [
+				{"name": "Acid Spit", "icon": &"spit", "color": Color("8fc23c"), "note": "Splash caustic venom ahead.", "effects": [{"do": &"damage", "radius": 3.5, "amount": 6.0, "kind": &"acid"}, {"do": &"status", "id": &"poisoned", "secs": 6.0, "radius": 3.5}]},
+				{"name": "Spin Web", "icon": &"trap", "color": Color("e6e4d8"), "note": "Blanket the floor in sticky web.", "effects": [{"do": &"puddle", "type": &"web", "radius": 2.5, "secs": 40.0}]},
+			]
+		&"brass_sentry":
+			return [
+				{"name": "Steam Blast", "icon": &"bolt", "color": Color("e0b848"), "note": "Vent scalding steam around you.", "effects": [{"do": &"gas", "type": &"steam", "radius": 3.5, "volume": 1.0}, {"do": &"knock", "radius": 3.5, "force": 9.0, "up": 2.0}]},
+				{"name": "Brass Guard", "icon": &"armour", "color": Color("5ab8ff"), "note": "Harden plating for 8 s.", "effects": [{"do": &"status", "id": &"shielded", "secs": 8.0}]},
+			]
+		&"stalker":
+			return [
+				{"name": "Shadow Blink", "icon": &"eye", "color": Color("a482f2"), "note": "Blink forward through the dark.", "effects": [{"do": &"blink", "range": 7.0}]},
+				{"name": "Phantom Veil", "icon": &"stealth", "color": Color("7a68a8"), "note": "Vanish into shadow for 6 s.", "effects": [{"do": &"status", "id": &"invisible", "secs": 6.0}]},
+			]
+		&"killer_bee":
+			return [
+				{"name": "Venom Sting", "icon": &"poisoned", "color": Color("ffd24a"), "note": "Lunge & poison nearby foes.", "effects": [{"do": &"damage", "radius": 3.0, "amount": 5.0, "kind": &"pierce"}, {"do": &"status", "id": &"poisoned", "secs": 8.0, "radius": 3.0}]},
+				{"name": "Wing Surge", "icon": &"hasted", "color": Color("ffe680"), "note": "Fly fast & dodge for 6 s.", "effects": [{"do": &"status", "id": &"hasted", "secs": 6.0}, {"do": &"status", "id": &"levitating", "secs": 6.0}]},
+			]
+		_:
+			return [
+				{"name": "Frenzied Cleave", "icon": &"weapon", "color": Color("ff5820"), "note": "Lash out around you.", "effects": [{"do": &"damage", "radius": 3.2, "amount": 7.0, "kind": &"cut"}, {"do": &"knock", "radius": 3.2, "force": 8.0, "up": 2.0}]},
+				{"name": "Berserk Surge", "icon": &"strong", "color": Color("ff8c3a"), "note": "Gain Mighty & Haste for 6 s.", "effects": [{"do": &"status", "id": &"strong", "secs": 6.0}, {"do": &"status", "id": &"hasted", "secs": 6.0}]},
+			]
+
+
+func use_poly_ability(idx: int) -> void:
+	if poly_kind == &"":
+		return
+	var abs_list := poly_abilities()
+	if idx < 0 or idx >= abs_list.size():
+		return
+	if breath < 12.0:
+		said.emit("out of breath")
+		return
+	_spend_breath(12.0)
+	var ab: Dictionary = abs_list[idx]
+	var ctx := EffectCtx.make(world, self, null, global_position)
+	Effects.apply(ab.get("effects", []), ctx)
+	Sfx.play(&"perk", 0.0, 0.9)
+	said.emit(String(ab.get("name", "Ability")))
 
 
 func _pour(s: ItemStack) -> void:
@@ -759,10 +891,18 @@ func _read_scroll(s: ItemStack, chosen: ItemStack = null) -> void:
 	_body_act(&"cast", 0.8, 1.7)
 	var def := s.def()
 	var on_list: Array = def.get("on_read", [])
-	pack.take(s.uid)
+	var spare_scroll := xp_sys != null and randf() < xp_sys.skill_mod(&"scroll_spare")
+	if not spare_scroll:
+		pack.take(s.uid)
+	else:
+		said.emit("Ink Saver spared the scroll!")
 	var ctx := EffectCtx.make(world, self, self, global_position)
 	ctx.item = def
 	ctx.stack = chosen
+	if xp_sys:
+		ctx.power *= xp_sys.skill_mult(&"scroll_power")
+		if xp_sys.has_flag(&"scroll_shield"):
+			statuses.add(&"shielded", 4.0, 1, self)
 	if def.id == &"protect_armour":
 		# it wards the suit you wear, never the weapon
 		var worn := pack.get_uid(equipped.get(&"armour", 0))
@@ -811,7 +951,15 @@ func _ray_aim_point(max_dist := 18.0) -> Dictionary:
 			if perp <= c.hit_radius + 0.55:
 				best_d = proj
 				best_c = c
-	var hit_pos := best_c.global_position + Vector3.UP * (best_c.head_height * 0.5) if best_c else (from + dir * minf(10.0, max_dist))
+	var hit_pos: Vector3
+	if best_c != null:
+		hit_pos = best_c.global_position + Vector3.UP * (best_c.head_height * 0.5)
+	else:
+		var ray := PhysicsRayQueryParameters3D.create(from, from + dir * max_dist)
+		ray.exclude = [get_rid()]
+		ray.collision_mask = 1
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		hit_pos = hit.position if hit else (from + dir * minf(10.0, max_dist))
 	return {"creature": best_c, "pos": hit_pos}
 
 
@@ -827,14 +975,18 @@ func _zap_wand(s: ItemStack) -> void:
 		said.emit("wand fizzled")
 		Sfx.play(&"ui_pick", -4.0, 0.7)
 		return
-	s.charges -= cost
+	var spare_wand := xp_sys != null and randf() < xp_sys.skill_mod(&"wand_spare")
+	if not spare_wand:
+		s.charges -= cost
 	var aim := _ray_aim_point()
 	var at: Vector3 = aim.pos
 	var tgt: Node3D = aim.creature
+	if tgt == null and def.id in [&"wand_healing", &"protection", &"invisibility", &"haste_other"]:
+		tgt = self
 	var ctx := EffectCtx.make(world, self, tgt, at)
 	ctx.item = def
 	ctx.stack = s
-	ctx.power = 1.0 + 0.25 * maxf(0.0, float(s.enchant)) + 0.25 * float(affix.get("power_bonus", 0.0))
+	ctx.power = (1.0 + 0.25 * maxf(0.0, float(s.enchant)) + 0.25 * float(affix.get("power_bonus", 0.0))) * (xp_sys.skill_mult(&"wand_power") if xp_sys else 1.0)
 	if affix.get("random_effect", false):
 		var wids := Defs.ids_of(&"wand")
 		var rdef := Defs.item(wids[randi() % wids.size()])
@@ -910,6 +1062,16 @@ func _eat_food(s: ItemStack) -> void:
 	else:
 		Effects.apply(def.get("on_eat", []), ctx)
 	Sfx.play(&"ui_pick", 0.0, 0.85)
+	if xp_sys:
+		if xp_sys.skill_mod(&"food_heal") > 0.0:
+			heal(4.0 * xp_sys.skill_mod(&"food_heal"))
+			if world and world.hud:
+				world.hud.trigger_upgrade(&"mut_feast", "Deep Belly", Color("ffd24a"))
+		if xp_sys.has_flag(&"eat_berserk"):
+			statuses.add(&"strong", 6.0, 1, self)
+			statuses.add(&"hasted", 6.0, 1, self)
+			if world and world.hud:
+				world.hud.trigger_upgrade(&"mut_eat_berserk", "Blood-Feast", Color("ff6a4a"))
 	said.emit("ate " + def.name)
 	Bus.item_used.emit(def.id, &"eat", self)
 
@@ -963,7 +1125,15 @@ func _open_level_up_deferred() -> void:
 	while is_inside_tree() and hp > 0.0 and (SpellCircle.showing() or CompareCard.open_now or tree.paused):
 		await tree.create_timer(0.3, true, false, true).timeout
 	if is_inside_tree() and hp > 0.0:
-		LevelUpCard.show_for(self)
+		if not LevelUpCard.open_now and not LevelUpCard.show_for(self):
+			if xp_sys and xp_sys.points > 0 and LevelUpCard.offer(xp_sys).is_empty():
+				xp_sys.points -= 1
+				max_hp += 8.0
+				hp = minf(max_hp, hp + 8.0)
+				strength += 1
+				hp_changed.emit(hp, max_hp)
+				xp_sys.points_changed.emit(xp_sys.points)
+				said.emit("Body honed! +8 Max HP, +1 STR")
 
 
 ## Puts the whole stack on the floor in front of you.
@@ -1000,6 +1170,8 @@ func bind_quick(i: int, id: StringName) -> void:
 
 ## Keys 1-4: wear it, drink it, throw it, or trigger a bound active skill.
 func use_quick(i: int) -> void:
+	if _blocked_by_status():
+		return
 	var id := quick[i]
 	if id == &"":
 		said.emit("Key %d is empty. Hold Tab, point at something and press %d." % [i + 1, i + 1])
@@ -1045,7 +1217,7 @@ func throw_off_hand() -> void:
 
 
 func _check_load() -> void:
-	pack.slots = 6 + strength
+	pack.slots = 20 + strength
 	if pack.over():
 		statuses.add(&"burdened")
 	else:
@@ -1108,6 +1280,7 @@ func _drop_off_hand() -> void:
 		return
 	var item := off_hand
 	off_hand = null
+	_dress_body()
 	_layer(item, 1)
 	var p := Pickup.wrap(world, item)
 	world.add_child(p)
@@ -1180,6 +1353,25 @@ func _unhandled_input(event: InputEvent) -> void:
 				if focus and is_instance_valid(focus) and focus.has_method(&"steal"):
 					focus.call(&"steal", self)
 					get_viewport().set_input_as_handled()
+			KEY_H:
+				var corpse := nearest_corpse()
+				if corpse != null:
+					corpse.interact(self)
+					get_viewport().set_input_as_handled()
+
+
+func nearest_corpse() -> Monster:
+	if world == null or not world.get(&"creatures"):
+		return null
+	var best: Monster = null
+	var best_d := 3.0
+	for c: Creature in world.creatures:
+		if c is Monster and c.state == Creature.S.DEAD and (c._parts == null or c._parts.visible):
+			var d := _flat_to(c).length()
+			if d <= best_d:
+				best_d = d
+				best = c as Monster
+	return best
 
 
 func _spend_breath(amt: float) -> void:
@@ -1246,6 +1438,10 @@ func _physics_process(delta: float) -> void:
 	if not busy and (turn != 0.0 or tilt != 0.0):
 		_look(Vector2(turn * 2.2 * delta, -tilt * 1.6 * delta))
 	_swing_cd -= delta
+	if poly_kind != &"":
+		_poly_t -= delta
+		if _poly_t <= 0.0:
+			end_polymorph()
 	_kick_cd -= delta
 	_dodge_cd -= delta
 	_combo_t -= delta
@@ -1289,7 +1485,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if Input.is_action_just_pressed(&"jump") and is_on_floor():
 		if breath >= 6.0:
-			velocity.y = 4.6
+			velocity.y = 4.6 * (xp_sys.skill_mult(&"jump_mult") if xp_sys else 1.0)
 			Sfx.play(&"jump")
 			_spend_breath(12.0)
 			_beat_flames()
@@ -1330,13 +1526,27 @@ func _physics_process(delta: float) -> void:
 	_burden_t = _burden_t + delta if worn and worn.runic == &"burden" else 0.0
 	var str_pen := Run.strength_penalty(_weighed(armor_def))
 	var spd := walk_speed * (1.55 if sprinting else 1.0) \
-		* statuses.mod(&"speed") * float(armor_def.speed) * float(str_pen.speed_mult)
+		* statuses.mod(&"speed") * float(armor_def.get("speed", 1.0)) * float(str_pen.speed_mult)
 	if full:
 		spd *= Haul.SPEED
 	if Run.has_boon(&"quickstep"):
 		spd *= 1.1
 	if xp_sys:
 		spd *= xp_sys.skill_mult(&"move_speed")
+		var in_water := world != null and world.map != null and Rules.is_water_tile(world.map, world.map.cell_of(global_position))
+		if in_water:
+			spd *= xp_sys.skill_mult(&"water_speed")
+			if xp_sys.has_skill(&"water_borne"):
+				if _body_model:
+					Look.coat(_body_model, true, &"water_coat", Color(0.25, 0.72, 1.0, 0.42))
+				if world and world.hud:
+					world.hud.trigger_upgrade(&"water_borne", "Tide-Born", Color("5ab8ff"))
+		elif _body_model:
+			Look.coat(_body_model, false, &"water_coat", Color.WHITE)
+		if xp_sys.has_flag(&"low_hp_speed") and hp < max_hp * 0.35:
+			spd *= 1.25
+			if world and world.hud:
+				world.hud.trigger_upgrade(&"mut_low_hp_speed", "Adrenaline", Color("a482f2"))
 	if has_charm(&"hotfeet") and world and world.sim.burning.has(world.map.cell_of(global_position)):
 		spd *= 1.4
 	var want_offhand := captured and not busy and not full and Input.is_action_pressed(&"off_hand")
@@ -1380,6 +1590,11 @@ func _physics_process(delta: float) -> void:
 				haul.toss()
 		_feel(delta, Vector2(velocity.x, velocity.z).length())
 		return
+	if captured and not busy and Input.is_action_just_pressed(&"attack") and not Input.is_action_pressed(&"attack"):
+		if _swing_cd <= 0.0:
+			_attack()
+		else:
+			_buffered_swing = 0.35
 	if captured and not busy and Input.is_action_pressed(&"attack"):
 		if bool(assists.get("hold_repeat", false)):
 			if _swing_cd <= 0.0:
@@ -1412,11 +1627,11 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"shout") and not busy:
 		shout()
 	_feel(delta, Vector2(velocity.x, velocity.z).length())
-	# torch-carrying through gas is a decision you get to regret
+	# torch-carrying through gas, oil, hay, or webs sets them alight
 	if off_hand and off_hand.name == "Torch":
 		var c: Vector2i = world.map.cell_of(global_position)
-		if world.sim.gas_at(c) > 0.25:
-			world.sim.ignite(c)
+		if world.sim.gas_at(c) > 0.14 or world.sim.surface_at(c) in [&"oil", &"web"] or world.map.at(c) == DungeonMap.T.HAY:
+			world.sim.ignite(c, 3)
 
 
 # --- what is in front of you -------------------------------------------------------------------
@@ -1442,6 +1657,7 @@ func _dodge() -> void:
 	_dodge_t = DODGE_TIME
 	_dodge_cd = 0.75
 	dodge_attack_t = DODGE_TIME + 0.45
+	_beat_flames(2.5)
 	Sfx.play(&"jump", -3.0, 1.3)
 
 
@@ -1458,8 +1674,12 @@ func dodged(_by: Node3D) -> void:
 	said.emit("SLIPPED IT: hit back!")
 
 
+func _is_ally(c: Creature) -> bool:
+	return c != null and (c.faction == &"player" or c.state == Creature.S.FOLLOW or c.has_meta(&"ally"))
+
+
 func _lockable(c: Creature) -> bool:
-	if not is_instance_valid(c) or not c.alive():
+	if not is_instance_valid(c) or not c.alive() or _is_ally(c):
 		return false
 	if not (c is Monster or c.hostile_to.has(&"player")):
 		return false
@@ -1526,20 +1746,45 @@ func _set_lock(c: Creature) -> void:
 	if c == null:
 		return
 	Sfx.play(&"ui_pick", -2.0, 1.4)
-	_lock_marker = Label3D.new()
-	_lock_marker.text = "V"
-	_lock_marker.font = GameTheme.TITLE
-	_lock_marker.font_size = 90
-	_lock_marker.pixel_size = 0.006
-	Look.lettering(_lock_marker)
-	_lock_marker.outline_size = 20
-	_lock_marker.modulate = Color(1.0, 0.25, 0.18)
-	_lock_marker.outline_modulate = Color(0.1, 0.0, 0.0)
-	_lock_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_lock_marker.no_depth_test = true
-	_lock_marker.render_priority = 6
-	_lock_marker.position = Vector3(0, c.head_height + 0.6, 0)
+	_lock_marker = MeshInstance3D.new()
+	_lock_marker.mesh = _lock_reticle_mesh()
+	var lmat := StandardMaterial3D.new()
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	lmat.albedo_color = Color(1.0, 0.24, 0.16, 0.92)
+	_lock_marker.material_override = lmat
+	var r := maxf(0.78, c.hit_radius * 1.5)
+	_lock_marker.scale = Vector3(r, 1.0, r)
+	_lock_marker.position = Vector3(0, 0.04, 0)
+	_lock_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c.add_child(_lock_marker)
+
+
+static func _lock_reticle_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 32
+	var r_in := 0.86
+	var r_out := 0.98
+	for i in segs:
+		var a0 := TAU * i / segs
+		var a1 := TAU * (i + 1) / segs
+		var p0 := Vector3(cos(a0) * r_in, 0.0, sin(a0) * r_in)
+		var p1 := Vector3(cos(a0) * r_out, 0.0, sin(a0) * r_out)
+		var p2 := Vector3(cos(a1) * r_out, 0.0, sin(a1) * r_out)
+		var p3 := Vector3(cos(a1) * r_in, 0.0, sin(a1) * r_in)
+		st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
+		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
+	for k in 4:
+		var a := k * PI * 0.5
+		var fwd := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-sin(a), 0.0, cos(a))
+		var tip := fwd * 0.60
+		var b_l := fwd * 0.94 + side * 0.17
+		var b_r := fwd * 0.94 - side * 0.17
+		st.add_vertex(tip); st.add_vertex(b_l); st.add_vertex(b_r)
+	return st.commit()
 
 
 func _aim_at(c: Creature, yaw_rate: float, pitch_rate: float, delta: float) -> void:
@@ -1598,6 +1843,8 @@ func _lock_step(delta: float) -> void:
 				_set_lock(null)
 			return
 		_lock_lost = 0.0
+		if _lock_marker and is_instance_valid(_lock_marker):
+			_lock_marker.rotation.y += delta * 1.4
 		# a lock you did not ask for leans on the view more gently
 		_aim_at(lock, 6.0 if _lock_auto else 9.0, 4.0 if _lock_auto else 7.0, delta)
 	elif _magnet > 0.0:
@@ -1621,7 +1868,7 @@ func _update_focus() -> void:
 	target = null
 	var best := INF
 	for c: Creature in world.creatures:
-		if not c.alive() or c.get(&"disguised"):
+		if not c.alive() or c.get(&"disguised") or _is_ally(c):
 			continue
 		var to := _flat_to(c)
 		var d := to.length() - c.hit_radius
@@ -1778,16 +2025,46 @@ func _attack(forced_slot: StringName = &"") -> void:
 	for c in victims:
 		var zone := _pick_hit_zone(c)
 		hit_zone = zone
-		var dmg := (float(w.dmg) + enchant_bonus) * randf_range(0.9, 1.15) * statuses.mod(&"dmg_out") * float(pen.dmg_mult) * float(sl.get("dmg", 1.0))
+		var dmg := (float(w.dmg) + enchant_bonus) * 0.80 * randf_range(0.9, 1.15) * statuses.mod(&"dmg_out") * float(pen.dmg_mult) * float(sl.get("dmg", 1.0))
 		if xp_sys:
 			dmg *= xp_sys.skill_mult(&"melee_dmg")
+			if slot_name == &"jump":
+				dmg *= xp_sys.skill_mult(&"jump_dmg")
+			if world and world.map and Rules.is_water_tile(world.map, world.map.cell_of(global_position)):
+				dmg *= xp_sys.skill_mult(&"water_dmg")
+			if statuses.has(&"poisoned") and xp_sys.skill_mod(&"poison_dmg") > 0.0:
+				dmg *= xp_sys.skill_mult(&"poison_dmg")
+				if world and world.hud:
+					world.hud.trigger_upgrade(&"mut_poison_fury", "Venom Blood", Color("8fc23c"))
+			if statuses.has(&"burning") and xp_sys.skill_mod(&"burn_dmg") > 0.0:
+				dmg *= xp_sys.skill_mult(&"burn_dmg")
+				if world and world.hud:
+					world.hud.trigger_upgrade(&"mut_ember_fury", "Cinder-Bound", Color("ff7a2a"))
+			if world and world.get(&"sim") and world.sim.gas_at(world.map.cell_of(global_position)) > 0.05 and xp_sys.skill_mod(&"gas_dmg") > 0.0:
+				dmg *= xp_sys.skill_mult(&"gas_dmg")
+				if world and world.hud:
+					world.hud.trigger_upgrade(&"mut_gas_fury", "Miasma Fury", Color("8fc23c"))
+			if xp_sys.has_flag(&"low_hp_dmg") and hp < max_hp:
+				dmg *= 1.0 + 0.6 * (1.0 - hp / maxf(1.0, max_hp))
+				if hp < max_hp * 0.5 and world and world.hud:
+					world.hud.trigger_upgrade(&"mut_low_hp_dmg", "Cornered Fang", Color("ff6a4a"))
+			if weapon_id in [&"dagger", &"sword", &"broadsword", &"rapier"] and xp_sys.skill_mod(&"sword_dmg") > 0.0:
+				dmg *= xp_sys.skill_mult(&"sword_dmg")
+			elif weapon_id in [&"axe", &"war_axe"] and xp_sys.skill_mod(&"axe_dmg") > 0.0:
+				dmg *= xp_sys.skill_mult(&"axe_dmg")
+			if c.statuses.flag(&"cannot_act") or c.state == Creature.S.STUNNED:
+				dmg *= xp_sys.skill_mult(&"stun_dmg")
 		if has_charm(&"combustion") and statuses.has(&"burning"):
 			dmg *= (1.3 + 0.1 * float(charm_power(&"combustion")))
 		if has_charm(&"hunger") and hp < max_hp * 0.5:
 			dmg *= 1.4
 		if c.state == Creature.S.SLEEP and slot_name != &"backstab":
 			dmg *= 3.0 if weapon_id == &"dagger" else 2.0
-		var push_vec := fwd * float(w.knock) * float(sl.get("knock", 1.0))
+		elif c.statuses.has(&"paralysed"):
+			dmg *= 1.75
+			Streak.burst(world, c.global_position + Vector3.UP * c.head_height * 0.7, Color("c48cff"), 1.0)
+		var ench_knock := 1.0 + maxf(0.0, float(w_stack.enchant)) * 0.28 if w_stack else 1.0
+		var push_vec := fwd * float(w.knock) * float(sl.get("knock", 1.0)) * ench_knock * (xp_sys.skill_mult(&"melee_knock") if xp_sys else 1.0)
 		var poise_dmg := float(w.dmg) * 1.15 * float(sl.get("poise", 1.0)) * float(pen.poise_mult)
 		if xp_sys:
 			poise_dmg *= xp_sys.skill_mult(&"poise_dmg")
@@ -1802,7 +2079,7 @@ func _attack(forced_slot: StringName = &"") -> void:
 				dmg *= 1.0 + xp_sys.skill_mod(&"backstab_mult")
 			if c.statuses.has(&"burning"):
 				dmg *= xp_sys.skill_mult(&"burning_dmg_taken")
-		var is_crit := slot_name in [&"riposte", &"finisher", &"backstab", &"heavy"] or zone == &"head" or c.state == Creature.S.SLEEP
+		var is_crit := slot_name in [&"riposte", &"finisher", &"backstab", &"heavy"] or zone == &"head" or c.state == Creature.S.SLEEP or c.statuses.has(&"paralysed")
 		var props: Array = []
 		if slot_name in [&"heavy", &"riposte", &"finisher"]:
 			props.append(slot_name)
@@ -1814,7 +2091,9 @@ func _attack(forced_slot: StringName = &"") -> void:
 		if not c.alive() or is_crit:
 			crit_hit = true
 		if focused and c.alive() and c.state not in [Creature.S.FLYING, Creature.S.DOWN]:
-			c.stagger(0.8)
+			#Making it random, 70% chance to stagger
+			if randf() <= 0.7:
+				c.stagger(0.8)
 		_on_weapon_hit_effects(w_stack, c, slot_name, dmg)
 		Streak.burst(world, c.global_position + Vector3.UP * c.head_height * 0.7, streak_col, 0.85 if is_crit else 0.55)
 		hit_landed.emit(c.global_position + Vector3.UP * c.head_height * 0.8, dmg, c)
@@ -1832,6 +2111,11 @@ func _attack(forced_slot: StringName = &"") -> void:
 			if not do_sweep:
 				break
 	if hit_any or broke_any:
+		if int(pen.get("short", 0)) > 0 and float(w.get("knock", 0.0)) >= 5.0:
+			var short_f := float(pen.get("short", 0))
+			shove(-fwd * minf(9.0, 2.5 + short_f * 1.4))
+			_rooted_t = maxf(_rooted_t, 0.28 + 0.08 * short_f)
+			said.emit("Too heavy — the swing recoils!")
 		_shake = maxf(_shake, 0.28 + float(w.knock) * 0.025 + (0.48 if crit_hit else (0.38 if is_combo_end else 0.0)))
 		kick_fov(3.0 + (6.5 if crit_hit else (4.0 if is_combo_end else 0.0)))
 		Sfx.at(&"punch", global_position + fwd, 2.0 if crit_hit else 0.0, 0.72 if crit_hit else (0.8 + float(w.cd) * 0.3))
@@ -1905,6 +2189,23 @@ func _on_weapon_hit_effects(w_stack: ItemStack, c: Creature, slot_name: StringNa
 		if has_charm(&"immolation") and randf() < 0.2 * float(charm_power(&"immolation")):
 			Effects.apply([{"do": &"ignite", "radius": 2.0}, {"do": &"explode", "power": 3.0}], EffectCtx.make(world, self, null, c.global_position))
 		if xp_sys:
+			if c.alive() and xp_sys.has_flag(&"ignite_strike") and randf() < 0.333:
+				c.set_burning(true)
+				if world and world.hud:
+					world.hud.trigger_upgrade(&"mut_ignite_strike", "Spark-Edge", Color("ff7a2a"))
+			if c.alive() and xp_sys.has_flag(&"static_strike") and randf() < 0.333 and world:
+				Effects.apply([{"do": &"shock", "amount": 3.5}], EffectCtx.make(world, self, c, c.global_position))
+				if world.hud:
+					world.hud.trigger_upgrade(&"mut_static_strike", "Static Edge", Color("5ab8ff"))
+			if not c.alive():
+				if xp_sys.has_flag(&"kill_rush"):
+					statuses.add(&"hasted", 4.0, 1, self)
+					if world and world.hud:
+						world.hud.trigger_upgrade(&"mut_kill_rush", "Predator's Pace", Color("a482f2"))
+				if xp_sys.has_flag(&"kill_blink") and randf() < 0.333 and world:
+					Effects.apply([{"do": &"teleport", "mode": &"random"}], EffectCtx.make(world, self, self, global_position))
+					if world.hud:
+						world.hud.trigger_upgrade(&"mut_kill_blink", "Blink-Reaper", Color("a482f2"))
 			if xp_sys.has_flag(&"pyre_burst") and c.statuses.has(&"burning") and world:
 				Effects.apply([{"do": &"explode", "power": 3.5}, {"do": &"ignite", "radius": 2.2}], EffectCtx.make(world, self, null, c.global_position))
 			if slot_name == &"backstab" and xp_sys.has_flag(&"smoke_on_backstab") and world:
@@ -1968,14 +2269,35 @@ func _collect_nearby_gold() -> void:
 	if hp <= 0.0:
 		return
 	for p: Pickup in get_tree().get_nodes_in_group(&"pickups"):
-		if is_instance_valid(p) and not p.flying and p.kind == &"gold":
+		if is_instance_valid(p) and not p.flying:
 			var d := Vector2(p.global_position.x - global_position.x, p.global_position.z - global_position.z).length()
-			if d < 1.9 and absf(p.global_position.y - global_position.y) < 1.6:
-				gold += p.purse
-				said.emit("+%d gold" % p.purse)
+			if d < 2.6 and absf(p.global_position.y - global_position.y) < 1.8:
+				if p.kind == &"gold":
+					gold += p.purse
+					said.emit("+%d gold" % p.purse)
+					Sfx.play(&"ui_pick")
+					p.remove_from_group(&"pickups")
+					p.queue_free()
+				elif p.has_meta(&"stack") and not pack.full():
+					var st: ItemStack = p.get_meta(&"stack")
+					if st != null and (st.id == &"darts" or st.def().get("cat") == &"throwable"):
+						var age := Time.get_ticks_msec() / 1000.0 - float(p.get_meta(&"thrown_at", -99.0))
+						if age >= 0.85 and d < 2.2:
+							pack.add(st)
+							said.emit("Picked up " + Run.display_name(st))
+							Sfx.play(&"ui_pick", -4.0, 1.25)
+							p.remove_from_group(&"pickups")
+							p.queue_free()
+	for l: Loot in get_tree().get_nodes_in_group(&"loot"):
+		if is_instance_valid(l) and l.visible and l.kind == &"gold":
+			var d := Vector2(l.global_position.x - global_position.x, l.global_position.z - global_position.z).length()
+			if d < 2.6 and absf(l.global_position.y - global_position.y) < 1.8:
+				var amt := maxi(1, l.stack.count if l.stack else 10)
+				gold += amt
+				said.emit("+%d gold" % amt)
 				Sfx.play(&"ui_pick")
-				p.remove_from_group(&"pickups")
-				p.queue_free()
+				l.remove_from_group(&"loot")
+				l.queue_free()
 
 
 func _use() -> void:
@@ -2026,10 +2348,10 @@ func _use() -> void:
 ## One key per item for now: drink it if it can be drunk, otherwise throw it. (The radial
 ## menu will offer every use: docs/plan/02.)
 ## A jump knocks some of the fire off you.
-func _beat_flames() -> void:
+func _beat_flames(amount := JUMP_DOUSE) -> void:
 	if not statuses.has(&"burning"):
 		return
-	statuses.shorten(&"burning", JUMP_DOUSE)
+	statuses.shorten(&"burning", amount)
 	_splash(Color("8a817c"))
 	Sfx.play(&"splash", -12.0, 1.8)
 	said.emit("You beat the flames out!" if not statuses.has(&"burning") else "The jump knocks back the flames.")
@@ -2076,8 +2398,14 @@ func _drink_stack(s: ItemStack) -> void:
 	pack.take(s.uid)
 	var ctx := EffectCtx.make(world, self, self, global_position)
 	ctx.item = def
+	if xp_sys:
+		ctx.power *= xp_sys.skill_mult(&"potion_power") * xp_sys.skill_mult(&"potion_drink_power")
+		if xp_sys.skill_mod(&"potion_drink_power") > 0.0 and world and world.hud:
+			world.hud.trigger_upgrade(&"mut_drink_brew", "Deep Draught", Color("8fc23c"))
 	var before := hp
 	Effects.apply(def.on_drink, ctx)
+	if xp_sys and xp_sys.skill_mod(&"potion_heal_bonus") > 0.0:
+		heal(xp_sys.skill_mod(&"potion_heal_bonus"))
 	Run.identify(def.id)
 	_body_act(&"drink", 1.0, 3.0, 0.8)
 	_rooted_t = 0.75
@@ -2094,6 +2422,8 @@ func throw_item(id: StringName) -> void:
 
 
 func throw_stack(s: ItemStack) -> void:
+	if _blocked_by_status():
+		return
 	var thrown := ItemStack.make(s.id, 1)
 	thrown.known = s.known
 	thrown.enchant = s.enchant
@@ -2113,6 +2443,7 @@ func throw_stack(s: ItemStack) -> void:
 	var p := Pickup.wrap(world, model)
 	p.item_id = thrown.id
 	p.set_meta(&"stack", thrown)
+	p.set_meta(&"thrown_at", Time.get_ticks_msec() / 1000.0)
 	world.add_child(p)
 	var mult := 1.3 if Run.has_boon(&"quickhands") else 1.0
 	_hurl(p, eye() - cam.global_basis.z * 0.6, 14.0 * mult, 3.5)
@@ -2123,7 +2454,7 @@ func throw_stack(s: ItemStack) -> void:
 
 
 func _throw() -> void:
-	if off_hand == null:
+	if off_hand == null or _blocked_by_status():
 		return
 	var item := off_hand
 	off_hand = null
@@ -2141,6 +2472,7 @@ func _throw() -> void:
 	var p := Pickup.wrap(world, item)
 	world.add_child(p)
 	_hurl(p, eye() - cam.global_basis.z * 0.6 + cam.global_basis.x * -0.2, 13.0, 2.5)
+	_dress_body()
 	_body_threw()
 
 
@@ -2188,16 +2520,31 @@ func _body_threw() -> void:
 # --- being hurt ----------------------------------------------------------------------------------
 
 func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind := &"blunt") -> void:
+	if has_meta(&"cutscene_invuln"):
+		return
 	if xp_sys:
+		if kind in [&"fire", &"burning"] and hp < max_hp * 0.35 and xp_sys.has_flag(&"low_hp_fire_immune"):
+			if world and world.hud:
+				world.hud.trigger_upgrade(&"mut_low_hp_fire", "Cold Embers", Color("ff7a2a"))
+			return
 		if kind == &"fire":
 			amount *= maxf(0.15, xp_sys.skill_mult(&"fire_in"))
 		elif kind == &"burning" and xp_sys.has_flag(&"burn_immune"):
 			return
+		if world and world.map and Rules.is_water_tile(world.map, world.map.cell_of(global_position)) and xp_sys.skill_mod(&"water_in") < 0.0:
+			amount *= maxf(0.15, xp_sys.skill_mult(&"water_in"))
+			if world.hud:
+				world.hud.trigger_upgrade(&"mut_water_shell", "Tide-Skin", Color("5ab8ff"))
+	if from != null and from is Creature and global_position.distance_to(from.global_position) > 4.0:
+		set_meta(&"ranged_hit_t", Time.get_ticks_msec() / 1000.0)
 	if hp <= 0.0:
 		return
 	if _dodge_t > DODGE_TIME * 0.12 and from != null:
 		return
-	if xp_sys and randf() < xp_sys.skill_mod(&"evade"):
+	var evade_ch := xp_sys.skill_mod(&"evade") if xp_sys else 0.0
+	if xp_sys and world and world.map and Rules.is_water_tile(world.map, world.map.cell_of(global_position)):
+		evade_ch += xp_sys.skill_mod(&"water_evade")
+	if xp_sys and randf() < evade_ch:
 		said.emit("EVADED!")
 		return
 	amount = statuses.filter_damage(amount, kind)
@@ -2277,10 +2624,18 @@ func hurt(amount: float, kind: StringName, source: Node3D = null) -> void:
 	if hp <= 0.0:
 		return
 	if xp_sys:
+		if kind in [&"fire", &"burning"] and hp < max_hp * 0.35 and xp_sys.has_flag(&"low_hp_fire_immune"):
+			if world and world.hud:
+				world.hud.trigger_upgrade(&"mut_low_hp_fire", "Cold Embers", Color("ff7a2a"))
+			return
 		if kind == &"burning" and xp_sys.has_flag(&"burn_immune"):
 			return
 		if kind == &"fire":
 			amount *= maxf(0.15, xp_sys.skill_mult(&"fire_in"))
+		if kind == &"poison" and xp_sys.skill_mod(&"poison_in") < 0.0:
+			amount *= maxf(0.15, xp_sys.skill_mult(&"poison_in"))
+			if world and world.hud:
+				world.hud.trigger_upgrade(&"mut_poison_ward", "Mithridate", Color("8fc23c"))
 	amount = statuses.filter_damage(amount, kind)
 	if amount <= 0.0 or Lab.guarded():
 		return
@@ -2329,6 +2684,8 @@ func _show_held() -> void:
 
 func status_ended(id: StringName) -> void:
 	_show_held()
+	if id == &"paralysed":
+		said.emit("The paralysis fades — you can move again!")
 	if id == &"burning" and _fire_fx:
 		_fire_fx.queue_free()
 		_fire_fx = null
@@ -2347,6 +2704,14 @@ func status_started(id: StringName) -> void:
 			_body.add_child(_fire_fx)
 	elif id == &"levitating":
 		said.emit("Your feet leave the floor!")
+	elif id in [&"poisoned", &"caustic", &"paralysed", &"frozen", &"petrified", &"confused"]:
+		kick_fov(-7.5 if id in [&"frozen", &"petrified"] else 7.5)
+		_shake = maxf(_shake, 0.42)
+		if cam:
+			var roll := -0.075 if randf() < 0.5 else 0.075
+			var rtw := cam.create_tween()
+			rtw.tween_property(cam, ^"rotation:z", roll, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			rtw.tween_property(cam, ^"rotation:z", 0.0, 0.42).set_trans(Tween.TRANS_SINE)
 
 
 func _die(by: Node3D, kind: StringName) -> void:
@@ -2358,7 +2723,7 @@ func _die(by: Node3D, kind: StringName) -> void:
 	Run.armor_id = armor_id
 	if by is Creature and is_instance_valid(by):
 		Run.cause = (by as Creature).display_name
-		Grudge.record_killer(by, Run.depth, weapon_id)
+		Grudge.record_killer(by, Run.depth, weapon_id, 0.45)
 		if (by as Creature).has_meta(&"grudge_id"):
 			if LoreData.unlock_fragment(&"fr_dth_03"):
 				Bus.lore_found.emit(&"fr_dth_03")

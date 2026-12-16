@@ -441,6 +441,8 @@ var explored: Explored
 var minimap: Minimap
 var _vig: ShaderMaterial
 var _blaze: ColorRect          ## flames round the screen while you burn
+var _status_fx: ColorRect
+var _status_mat: ShaderMaterial
 var _cross: Reticle
 var _prompt: PromptPlaque
 var _named: Loot               ## whose name the prompt has taken over from
@@ -450,6 +452,9 @@ var _objective: Label
 var _hint: InkPanel
 var _hint_text: Label
 var _hint_t := 0.0
+var _grey_fx: ColorRect
+var _grey_mat: ShaderMaterial
+var _grey_tw: Tween
 var _title: BigWord
 var _shout: BigWord
 var _toasts: VBoxContainer
@@ -470,6 +475,9 @@ var _banner: InkPanel
 var _perf: Label
 var _bench_label: Label
 var _fade: ColorRect
+var _upgrade_pulse: Control
+var _upgrade_cd := {}
+var _upgrade_frozen := {}
 var _explore_btn: Button
 var _explore_banner: ExploreBanner
 
@@ -477,6 +485,17 @@ var _explore_banner: ExploreBanner
 func setup(w: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	world = w
+	_grey_fx = ColorRect.new()
+	_grey_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_grey_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grey_fx.visible = false
+	var gsh := Shader.new()
+	gsh.code = "shader_type canvas_item;\nuniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;\nuniform float amount : hint_range(0.0, 1.0) = 0.0;\nvoid fragment() {\n\tvec4 c = texture(screen_tex, SCREEN_UV);\n\tfloat l = dot(c.rgb, vec3(0.299, 0.587, 0.114));\n\tCOLOR = vec4(mix(c.rgb, vec3(l * 0.82), amount), 1.0);\n}"
+	_grey_mat = ShaderMaterial.new()
+	_grey_mat.shader = gsh
+	_grey_fx.material = _grey_mat
+	add_child(_grey_fx)
+
 	root = Control.new()
 	root.theme = GameTheme.make()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -503,6 +522,67 @@ func setup(w: Node) -> void:
 	_blaze.visible = false
 	root.add_child(_blaze)
 
+	_status_fx = ColorRect.new()
+	_status_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ignore(_status_fx)
+	_status_mat = ShaderMaterial.new()
+	var ssh := Shader.new()
+	ssh.code = """shader_type canvas_item;
+uniform float t = 0.0;
+uniform float poison : hint_range(0.0, 1.0) = 0.0;
+uniform float caustic : hint_range(0.0, 1.0) = 0.0;
+uniform float paralysed : hint_range(0.0, 1.0) = 0.0;
+uniform float frozen : hint_range(0.0, 1.0) = 0.0;
+uniform float confused : hint_range(0.0, 1.0) = 0.0;
+uniform float petrified : hint_range(0.0, 1.0) = 0.0;
+void fragment() {
+	vec2 uv = UV - vec2(0.5);
+	float r = length(uv * vec2(1.15, 1.0));
+	float ang = atan(uv.y, uv.x);
+	float pulse = 0.8 + 0.2 * sin(t * 5.0 + sin(ang * 7.0 + t * 2.5));
+	float edge = smoothstep(0.28, 0.72, r);
+	float veins = smoothstep(0.32, 0.72, r + 0.08 * sin(ang * 12.0 + t * 4.0) * sin(r * 18.0 - t * 3.0));
+	vec3 col = vec3(0.0);
+	float alpha = 0.0;
+	if (poison > 0.01) {
+		float a = veins * poison * 0.58 * pulse;
+		col += vec3(0.25, 0.88, 0.16) * a;
+		alpha = max(alpha, a);
+	}
+	if (caustic > 0.01) {
+		float a = veins * caustic * 0.62 * pulse;
+		col += vec3(0.75, 0.92, 0.14) * a;
+		alpha = max(alpha, a);
+	}
+	if (paralysed > 0.01) {
+		float crack = smoothstep(0.36, 0.70, r + 0.06 * sin(ang * 19.0 - t * 14.0));
+		float a = crack * paralysed * 0.64;
+		col += vec3(0.66, 0.48, 1.0) * a;
+		alpha = max(alpha, a);
+	}
+	if (frozen > 0.01) {
+		float a = edge * frozen * 0.58;
+		col += vec3(0.55, 0.86, 1.0) * a;
+		alpha = max(alpha, a);
+	}
+	if (confused > 0.01) {
+		float wave = 0.5 + 0.5 * sin(t * 7.0 + r * 14.0 + ang * 3.0);
+		float a = edge * confused * 0.45 * wave;
+		col += vec3(1.0, 0.45, 0.85) * a;
+		alpha = max(alpha, a);
+	}
+	if (petrified > 0.01) {
+		float a = edge * petrified * 0.7;
+		col += vec3(0.42, 0.44, 0.46) * a;
+		alpha = max(alpha, a);
+	}
+	COLOR = vec4(col, clamp(alpha, 0.0, 0.8));
+}"""
+	_status_mat.shader = ssh
+	_status_fx.material = _status_mat
+	_status_fx.visible = false
+	root.add_child(_status_fx)
+
 	_cross = Reticle.new()
 	_cross.player = world.player
 	_cross.set_anchors_preset(Control.PRESET_CENTER)
@@ -521,6 +601,7 @@ func setup(w: Node) -> void:
 	root.add_child(_hint)
 	_hint_text = GameTheme.label("", &"Body24", true)
 	_hint_text.custom_minimum_size = Vector2(540, 0)
+	_hint_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_child(_hint_text)
 	_hint.visible = false
@@ -627,6 +708,11 @@ func setup(w: Node) -> void:
 	_ignore(_fade)
 	add_child(_fade)
 	create_tween().tween_property(_fade, ^"color:a", 0.0, 0.8)
+
+	_upgrade_pulse = UpgradePulse.new()
+	_upgrade_pulse.visible = false
+	_ignore(_upgrade_pulse)
+	root.add_child(_upgrade_pulse)
 
 	# in the world, not on the screen
 	_prompt = PromptPlaque.new()
@@ -797,11 +883,91 @@ func _on_quick_used(slot: int) -> void:
 
 ## A line of teaching or news that stays for a few seconds.
 func hint(text: String, seconds := 6.0) -> void:
+	if seconds <= 0.0 or text == "":
+		_hint_t = 0.0
+		_hint.pop_out()
+		return
+	_hint_text.custom_minimum_size.x = minf(540.0, get_viewport().get_visible_rect().size.x * 0.82)
 	_hint_text.text = text
 	_hint.size = Vector2.ZERO
 	_hint_t = seconds
 	_hint.pop_in()
 	_remember(text)
+
+
+func trigger_upgrade(id: StringName, label_text: String, col: Color = GameTheme.TORCH) -> void:
+	if _upgrade_pulse == null or not is_instance_valid(_upgrade_pulse):
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < float(_upgrade_cd.get(id, 0.0)):
+		return
+	_upgrade_cd[id] = now + 5.5
+	var do_freeze := not _upgrade_frozen.has(id)
+	if do_freeze:
+		_upgrade_frozen[id] = true
+		Clock.hitstop(0.16)
+	(_upgrade_pulse as UpgradePulse).play(label_text, col)
+
+
+class UpgradePulse extends Control:
+	var _title := ""
+	var _col := GameTheme.TORCH
+	var _tw: Tween
+
+	func _init() -> void:
+		size = Vector2(300, 300)
+		pivot_offset = Vector2(150, 150)
+		set_anchors_preset(Control.PRESET_CENTER)
+		offset_left = -150
+		offset_top = -150
+		offset_right = 150
+		offset_bottom = 150
+
+	func play(title_text: String, col: Color) -> void:
+		_title = title_text.to_upper()
+		_col = col
+		queue_redraw()
+		if _tw:
+			_tw.kill()
+		visible = true
+		scale = Vector2(2.3, 2.3)
+		modulate.a = 0.0
+		_tw = create_tween().set_ignore_time_scale(true)
+		_tw.set_parallel(true)
+		_tw.tween_property(self, ^"scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_tw.tween_property(self, ^"modulate:a", 1.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_tw.set_parallel(false)
+		_tw.tween_interval(0.18)
+		_tw.set_parallel(true)
+		_tw.tween_property(self, ^"scale", Vector2(2.3, 2.3), 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_tw.tween_property(self, ^"modulate:a", 0.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_tw.set_parallel(false)
+		_tw.tween_callback(func() -> void: visible = false)
+
+	func _draw() -> void:
+		var c := Vector2(150, 150)
+		draw_circle(c, 114.0, Color(0.03, 0.02, 0.04, 0.52))
+		draw_arc(c, 114.0, 0.0, TAU, 48, _col, 5.0, true)
+		draw_arc(c, 102.0, 0.0, TAU, 48, Color(_col, 0.45), 2.0, true)
+		var f := GameTheme.TITLE
+		var tw := f.get_string_size(_title, HORIZONTAL_ALIGNMENT_CENTER, -1, 24).x
+		draw_string_outline(f, Vector2(c.x - tw * 0.5, c.y + 8.0), _title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 6, Color.BLACK)
+		draw_string(f, Vector2(c.x - tw * 0.5, c.y + 8.0), _title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, _col.lightened(0.2))
+
+
+func set_tutorial_slow(on: bool) -> void:
+	if _grey_tw:
+		_grey_tw.kill()
+	if on:
+		_grey_fx.visible = true
+		_grey_tw = create_tween().set_ignore_time_scale(true)
+		_grey_tw.tween_property(_grey_mat, ^"shader_parameter/amount", 0.78, 0.25).set_trans(Tween.TRANS_SINE)
+		Clock.want(&"tell_tutorial", 0.08, 0.25)
+	else:
+		_grey_tw = create_tween().set_ignore_time_scale(true)
+		_grey_tw.tween_property(_grey_mat, ^"shader_parameter/amount", 0.0, 0.22).set_trans(Tween.TRANS_SINE)
+		_grey_tw.tween_callback(func() -> void: _grey_fx.visible = false)
+		Clock.clear(&"tell_tutorial", 0.22)
 
 
 func fade_out(seconds: float) -> void:
@@ -1000,6 +1166,24 @@ func _process(delta: float) -> void:
 	mat.set_shader_parameter(&"amount", fire)
 	mat.set_shader_parameter(&"aspect", view.x / maxf(view.y, 1.0))
 	_blaze.visible = fire > 0.0
+	if _status_mat:
+		_status_mat.set_shader_parameter(&"t", Time.get_ticks_msec() / 1000.0)
+		var any_fx := false
+		for pair: Array in [
+			[&"poison", 1.0 if p.hp > 0.0 and p.statuses.has(&"poisoned") else 0.0],
+			[&"caustic", 1.0 if p.hp > 0.0 and p.statuses.has(&"caustic") else 0.0],
+			[&"paralysed", 1.0 if p.hp > 0.0 and p.statuses.has(&"paralysed") else clampf(float(p.get_meta(&"paralysis_charge", 0.0)) * 0.75, 0.0, 0.75)],
+			[&"frozen", 1.0 if p.hp > 0.0 and p.statuses.has(&"frozen") else 0.0],
+			[&"confused", 1.0 if p.hp > 0.0 and (p.statuses.has(&"confused") or p.statuses.has(&"hallucinating")) else 0.0],
+			[&"petrified", 1.0 if p.hp > 0.0 and p.statuses.has(&"petrified") else 0.0],
+		]:
+			var cur_v: Variant = _status_mat.get_shader_parameter(pair[0])
+			var cur := float(cur_v) if cur_v != null else 0.0
+			var nxt := move_toward(cur, float(pair[1]), real * 4.0)
+			_status_mat.set_shader_parameter(pair[0], nxt)
+			if nxt > 0.01:
+				any_fx = true
+		_status_fx.visible = any_fx
 	# (neither can be projected until it has been hung out in front of the eye)
 	if p.vitals.position.z < 0.0:
 		_vig.set_shader_parameter(&"clear_at", p.cam.unproject_position(p.vitals.global_position) / view)
@@ -1048,6 +1232,7 @@ func _process(delta: float) -> void:
 ## "[E] Take axe", floating at the thing, kept on screen.
 func _place_prompt(p: Player) -> void:
 	_prompt.visible = visible and p.focus_text != "" and p.focus != null and is_instance_valid(p.focus) \
+		and not (p.focus is Monster and (p.focus as Monster).state == Creature.S.DEAD) \
 		and p.hp > 0.0 and not SpellCircle.showing() and not DeathFlow.active and not CompareCard.open_now
 	var loot: Loot = p.focus as Loot if _prompt.visible else null
 	if loot != _named:

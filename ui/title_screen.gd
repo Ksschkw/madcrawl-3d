@@ -43,14 +43,16 @@ var _view: SubViewportContainer
 var _diorama: TitleDiorama
 var _panel: Control
 var _panel_id := &""
+var _story: Intro              ## the opening story, while it plays over this
+var _page_story := false       ## the web page is still telling it
 
 
 func _ready() -> void:
 	layer = 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var options: Dictionary = Profile.data.options
-	var cover := int(options.get("cover", 1))
-	options["cover"] = 1 - cover
+	var cover := int(options.get("cover", 2))
+	options["cover"] = (cover + 1) % 3
 	Profile.save()
 
 	var black := ColorRect.new()
@@ -71,6 +73,8 @@ func _ready() -> void:
 	_diorama = TitleDiorama.new()
 	port.add_child(_diorama)
 	_diorama.build(cover)
+	if OS.has_feature("web"):
+		_page_story = bool(JavaScriptBridge.eval("window.madcrawlIntroUp === true", true))
 
 	_canvas = Control.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -82,7 +86,7 @@ func _ready() -> void:
 	_items = [["PLAY", &"play"]]
 	if Run.resumed:
 		_items = [["CONTINUE", &"play"], ["NEW RUN", &"new"]]
-	_items.append_array([["TEST LAB", &"lab"], ["HOW TO PLAY", &"how"], ["SETTINGS", &"settings"], ["CREDITS", &"credits"]])
+	_items.append_array([["TUTORIAL", &"tutorial"], ["STORY", &"story"], ["TEST LAB", &"lab"], ["HOW TO PLAY", &"how"], ["SETTINGS", &"settings"], ["CREDITS", &"credits"]])
 	if not OS.has_feature("web"):
 		_items.append(["QUIT", &"quit"])
 	for i in 3:
@@ -91,6 +95,27 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	DisplayServer.window_set_title("Madcrawl")
+	if Intro.wanted():
+		_tell_story()
+	elif _page_story:
+		_diorama.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+## The show waits while the story is being told: the name lands when it ends.
+func held() -> bool:
+	return is_instance_valid(_story) or _page_story
+
+
+func _tell_story() -> void:
+	_close_panel()
+	_story = Intro.new()
+	add_child(_story)
+	_diorama.process_mode = Node.PROCESS_MODE_DISABLED
+	_story.finished.connect(func() -> void:
+		_story = null
+		_diorama.process_mode = Node.PROCESS_MODE_INHERIT
+		Profile.data["intro_seen"] = true
+		Profile.save())
 
 
 ## However the title goes away (play, new run, test lab), the world is drawn again. The flag
@@ -112,12 +137,18 @@ func ready_to_play() -> void:
 
 ## The fist is up and the name has landed: now the floor can be dug without the show stuttering.
 func settled() -> bool:
-	return _t > SLAM_AT + 0.7
+	return held() or _t > SLAM_AT + 0.7
 
 
 func _process(delta: float) -> void:
 	# held to the same clock as the picture, so a slow frame cannot pull name and fist apart
 	delta = minf(delta, 1.0 / 30.0)
+	if _page_story:
+		_page_story = bool(JavaScriptBridge.eval("window.madcrawlIntroUp === true", true))
+		if not _page_story:
+			_diorama.process_mode = Node.PROCESS_MODE_INHERIT
+	if held():
+		return
 	_t += delta
 	_shown = move_toward(_shown, _progress, delta * 0.8)
 	_view.modulate.a = move_toward(_view.modulate.a, 1.0, delta * 2.0)
@@ -129,7 +160,7 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _leaving or not (event is InputEventKey and event.pressed and not event.echo):
+	if _leaving or held() or not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var key := (event as InputEventKey).physical_keycode
 	get_viewport().set_input_as_handled()
@@ -148,7 +179,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _pointer(event: InputEvent) -> void:
-	if _leaving:
+	if _leaving or held():
 		return
 	if event is InputEventMouseMotion:
 		for i in _rects.size():
@@ -205,6 +236,19 @@ func _choose(id: StringName) -> void:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				_diorama.leave()
 				Lab.enter(get_tree())
+		&"tutorial":
+			if _ready_to_play:
+				_leaving = true
+				Sfx.play(&"unlock", -2.0, 0.8)
+				_diorama.leave()
+				Transition.run(get_tree(), func() -> void:
+					Run.new_run()
+					Run.tutorial = true
+					Run.coached.clear()
+					get_tree().paused = false
+					get_tree().reload_current_scene(), "TUTORIAL")
+		&"story":
+			_tell_story()
 		&"quit":
 			get_tree().quit()
 		_:
@@ -214,7 +258,8 @@ func _choose(id: StringName) -> void:
 func _start() -> void:
 	_leaving = true
 	# the browser only hands over the mouse from inside the click itself
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not Arrival.wanted():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Sfx.play(&"unlock", -2.0, 0.8)
 	_diorama.leave()
 	var tree := get_tree()

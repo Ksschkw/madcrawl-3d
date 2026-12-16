@@ -120,6 +120,8 @@ func _press(by: Node3D) -> void:
 	else:
 		scale.y = 0.4
 	Sfx.at(&"crate", global_position, 0.0, 0.85)
+	if by is Player:
+		(by as Player).said.emit("You step on the altar plate." if kind == &"altar" else "You step on a pressure plate!")
 	if on_trigger.is_valid():
 		on_trigger.call(by)
 	triggered.emit(by)

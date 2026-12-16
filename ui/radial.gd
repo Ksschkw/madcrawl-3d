@@ -10,9 +10,9 @@ extends Control
 signal wants_close
 
 const OUTER := [
-	["Quick 1", &"quick0", &"unknown"], ["Quick 2", &"quick1", &"unknown"], ["Drink", &"potions", &"potion"],
+	["Pack (I)", &"pack", &"pack"], ["Skills (K)", &"skills", &"eye"], ["Drink", &"potions", &"potion"],
 	["Food", &"food", &"food"], ["Actions", &"actions", &"eye"], ["Read", &"scrolls", &"scroll"],
-	["Wands", &"wands", &"wand"], ["Throw", &"throw", &"throwable"],
+	["Wands", &"wands", &"wand"], ["Charms", &"charms", &"charm"], ["Throw", &"throw", &"throwable"],
 ]
 const DEAD := 72.0          ## the middle: nothing chosen
 const BORDER := 328.0       ## switch outer categories cleanly outside this radius; stay locked inside
@@ -25,7 +25,7 @@ var pointer := Vector2.ZERO  ## from the middle, in content pixels
 var segment := -1            ## kind whose things are in the inner ring
 var item := -1               ## thing pointed at in the inner ring
 var _entries: Array = []     ## the inner ring: {name, icon, color, count, note, uid, use, call}
-var _lift := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0])
+var _lift := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0])
 var _card: VBoxContainer
 var _card_icon: TextureRect
 var _card_name: Label
@@ -65,7 +65,7 @@ func opened() -> void:
 	pointer = Vector2.ZERO
 	segment = -1
 	item = -1
-	_entries = []
+	_entries = entries_of(&"actions") if (player.has_method(&"is_polymorphed") and player.is_polymorphed()) else []
 	_on_outer = false
 	_lift.fill(0.0)
 	set_process(true)
@@ -76,7 +76,24 @@ func opened() -> void:
 ## The things of one kind, as the inner ring shows them.
 func entries_of(kind: StringName) -> Array:
 	var out := []
+	if player.has_method(&"is_polymorphed") and player.is_polymorphed():
+		var abs_list: Array = player.poly_abilities()
+		for i in abs_list.size():
+			var ab: Dictionary = abs_list[i]
+			out.append({"name": String(ab.name), "icon": ab.get("icon", &"eye"), "color": ab.get("color", GameTheme.ARCANE),
+				"count": 0, "note": String(ab.get("note", "")), "call": Callable(player, &"use_poly_ability").bind(i)})
+		out.append({"name": "Revert Form", "icon": &"unknown", "color": GameTheme.PAPER, "count": 0,
+			"note": "Shift back into your human body (%.0fs left)." % maxf(0.0, player._poly_t), "call": Callable(player, &"end_polymorph")})
+		return out
 	match kind:
+		&"pack":
+			out.append({"name": "Open Pack (I)", "icon": &"pack", "color": GameTheme.RUNE, "count": 0,
+				"note": "Look through everything in your pack.", "call": player.open_pack})
+		&"skills":
+			if player.xp_sys:
+				for sid: StringName in player.xp_sys.ranks:
+					if int(player.xp_sys.ranks[sid]) > 0 and SkillData.is_active(sid):
+						out.append(_skill_entry(sid, -1))
 		&"quick0", &"quick1":
 			var slot := 0 if kind == &"quick0" else 1
 			var id := player.quick[slot]
@@ -92,16 +109,25 @@ func entries_of(kind: StringName) -> Array:
 			for s in player.pack.stacks:
 				if player.primary_use(s) == verb:
 					out.append(_entry(s, verb))
-		&"wands", &"food":
-			var cats: Array = {&"wands": [&"wand"], &"food": [&"food", &"seed"]}[kind]
+		&"wands", &"food", &"charms":
+			var cats: Array = {&"wands": [&"wand"], &"food": [&"food", &"seed"], &"charms": [&"charm"]}[kind]
 			for s in player.pack.stacks:
 				if s.def().cat in cats and player.primary_use(s) != &"":
-					out.append(_entry(s, player.primary_use(s)))
+					var e := _entry(s, player.primary_use(s))
+					if kind == &"charms":
+						var cd_left := int(Run.charm_cooldowns.get(s.id, 0))
+						e["note"] = ("Cooldown: %d floor%s left." % [cd_left, "" if cd_left == 1 else "s"]) if cd_left > 0 else String(e.get("note", ""))
+						e["use"] = &"use"
+					out.append(e)
 		&"throw":
 			for s in player.pack.stacks:
 				if player.can_do(s, &"throw"):
 					out.append(_entry(s, &"throw"))
 		&"actions":
+			if player.xp_sys:
+				for sid: StringName in player.xp_sys.ranks:
+					if int(player.xp_sys.ranks[sid]) > 0 and SkillData.is_active(sid):
+						out.append(_skill_entry(sid, -1))
 			out.append({"name": "Explore (X)", "icon": &"eye", "color": GameTheme.TORCH, "count": 0,
 				"note": "Walk until you see a monster or an item.", "call": Callable(player, &"toggle_explore")})
 			out.append({"name": "Shout", "icon": &"warchief", "color": GameTheme.RUNE, "count": 0,
@@ -170,6 +196,8 @@ func point(at: Vector2) -> void:
 func chosen() -> Dictionary:
 	if item >= 0 and item < _entries.size():
 		return _entries[item]
+	if _on_outer and segment >= 0 and OUTER[segment][1] in [&"pack", &"skills"] and not _entries.is_empty():
+		return _entries[0]
 	if _on_outer and segment >= 0 and (OUTER[segment][1] as StringName).begins_with("quick") and not _entries.is_empty():
 		return _entries[0]
 	return {}
@@ -199,6 +227,16 @@ func _say() -> void:
 ## Does the chosen thing and closes. With nothing chosen it just closes.
 func release() -> void:
 	var e := chosen()
+	if e.is_empty() and segment >= 0:
+		var seg_id: StringName = OUTER[segment][1]
+		if seg_id == &"pack":
+			wants_close.emit()
+			player.open_pack.call_deferred()
+			return
+		elif seg_id == &"skills" and player.has_method(&"open_skills"):
+			wants_close.emit()
+			Callable(player, &"open_skills").call_deferred()
+			return
 	wants_close.emit()
 	if e.is_empty():
 		return

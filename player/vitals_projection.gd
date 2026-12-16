@@ -5,14 +5,14 @@ extends FloatingView
 ## It is in the world, a child of the player's camera, not painted on the screen. Drawn into a
 ## small viewport that is only redrawn when something changes.
 
-const PX := Vector2i(480, 430)
+const PX := Vector2i(420, 376)
 
 
 class Face extends Control:
-	const CENTRE := Vector2(226, 142)
-	const R := 106.0               ## middle of the health ring
+	const CENTRE := Vector2(180, 136)
+	const R := 98.0               ## middle of the health ring
 	const CELLS := 20
-	const PLATE := 100.0
+	const PLATE := 72.0
 
 	var player: Player
 	var shown := 1.0        ## share of the ring lit
@@ -71,12 +71,14 @@ class Face extends Control:
 				for i in 6:
 					pts.append(CENTRE + Vector2.from_angle(a + sin(i * 12.9898 + k) * 0.14) * (R - 28 + i * 11.0))
 				draw_polyline(pts, Color(0.02, 0.0, 0.0, 0.9), 3.5, true)
+		var para := float(player.get_meta(&"paralysis_charge", 0.0))
+		if para > 0.01:
+			draw_arc(CENTRE, R + 22.0, -PI / 2, -PI / 2 + TAU * clampf(para, 0.0, 1.0), 36, Color("b888ff"), 9.0, true)
 		var big := str(ceili(player.hp))
 		var small := "/ %d" % int(player.max_hp)
 		_centred(GameTheme.TITLE, big, CENTRE + Vector2(0, 16), 78, Color("fff1dc"))
 		_centred(GameTheme.body(800), small, CENTRE + Vector2(0, 52), 32, Color(1.0, 0.86, 0.7))
 		_sigils()
-		_slots()
 
 	## Clockwise from the top.
 	func _angle(share: float) -> float:
@@ -112,23 +114,31 @@ class Face extends Control:
 	func _slots() -> void:
 		var font := GameTheme.body(800)
 		for i in 4:
-			var r := Rect2(17 + i * (PLATE + 6), 312, PLATE, PLATE)
+			var r := Rect2(20 + i * (PLATE + 8), 284, PLATE, PLATE)
 			var box := StyleBoxFlat.new()
 			box.bg_color = Color(0.03, 0.015, 0.02, 0.7)
 			box.set_corner_radius_all(50)
 			box.set_border_width_all(4)
 			var id := player.quick[i]
-			var n := player.pack.count(id) if id != &"" else 0
-			box.border_color = Color("d6a84a") if n > 0 else Color(0.84, 0.66, 0.29, 0.35)
+			var is_skill := id != &"" and SkillData.ALL.has(id)
+			var n := player.pack.count(id) if (id != &"" and not is_skill) else 0
+			var usable := n > 0
+			if is_skill and player.xp_sys and player.xp_sys.rank(id) > 0:
+				usable = not player.xp_sys.cooldowns.has(id) and player.breath >= player.xp_sys.active_breath(id)
+			var skill_col := Color.WHITE
+			if is_skill:
+				var branch: StringName = SkillData.ALL[id].get("branch", &"")
+				skill_col = SkillData.BRANCH_INFO.get(branch, {}).get("color", GameTheme.ARCANE)
+			box.border_color = (skill_col if is_skill else Color("d6a84a")) if usable else Color(0.84, 0.66, 0.29, 0.35)
 			draw_style_box(box, r)
 			if id != &"":
-				var tint: Color = Defs.item(id).get("color", GameTheme.RUNE)
-				draw_texture_rect(GameTheme.icon(ItemSlot.icon_for(id)), r.grow(-21), false, Color(tint, 1.0 if n > 0 else 0.25))
+				var tint: Color = skill_col if is_skill else Defs.item(id).get("color", GameTheme.RUNE)
+				draw_texture_rect(GameTheme.icon(ItemSlot.icon_for(id)), r.grow(-15), false, Color(tint, 1.0 if usable else 0.25))
 				if n > 1:
-					draw_string_outline(font, r.end - Vector2(30, 6), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 36, 12, Color.BLACK)
-					draw_string(font, r.end - Vector2(30, 6), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color.WHITE)
-			draw_string_outline(font, r.position + Vector2(2, 24), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, 10, Color.BLACK)
-			draw_string(font, r.position + Vector2(2, 24), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, GameTheme.RUNE)
+					draw_string_outline(font, r.end - Vector2(22, 4), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, 9, Color.BLACK)
+					draw_string(font, r.end - Vector2(22, 4), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
+			draw_string_outline(font, r.position + Vector2(2, 18), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, Color.BLACK)
+			draw_string(font, r.position + Vector2(2, 18), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, GameTheme.RUNE)
 
 
 var face: Face
@@ -210,7 +220,8 @@ func _process(delta: float) -> void:
 		var beat := fmod(face.t * 1.25, 1.0)
 		face.beat = maxf(0.0, 1.0 - absf(beat - 0.1) * 12.0) + maxf(0.0, 0.7 - absf(beat - 0.3) * 12.0)
 		changing = true
-	var sig := "%s %s %d/%d" % [str(player.quick), str(player.statuses.active.keys()), ceili(player.hp), int(player.max_hp)]
+	var cd_sig := str(player.xp_sys.cooldowns.keys()) if player.xp_sys else ""
+	var sig := "%s %s %d/%d %d %s" % [str(player.quick), str(player.statuses.active.keys()), ceili(player.hp), int(player.max_hp), int(player.breath), cd_sig]
 	for id in player.quick:
 		sig += " %d" % (player.pack.count(id) if id != &"" else 0)
 	if sig != _signature:
@@ -219,7 +230,8 @@ func _process(delta: float) -> void:
 		changing = true
 	# sigils drain, glyphs turn and the flame licks at a modest rate
 	_redraw -= real
-	_dirty = _dirty or changing
+	var para_now := float(player.get_meta(&"paralysis_charge", 0.0))
+	_dirty = _dirty or changing or para_now > 0.01
 	if (_dirty and (_redraw <= 0.0 or not _web)) or (_redraw <= 0.0 and opacity > 0.5):
 		_redraw = 0.066 if _dirty else 0.1
 		_dirty = false

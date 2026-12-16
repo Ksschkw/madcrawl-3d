@@ -196,6 +196,8 @@ static func is_water_tile(map: DungeonMap, c: Vector2i) -> bool:
 
 
 static func is_deep_water(map: DungeonMap, c: Vector2i, sim: GridSim = null) -> bool:
+	if sim != null and sim.surface_at(c) == &"ice":
+		return false
 	if map != null and map.inside(c) and is_tile(map.at(c), &"DEEP_WATER"):
 		return true
 	return sim != null and sim.surface_at(c) == &"deep_water"
