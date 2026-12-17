@@ -926,14 +926,50 @@ func _pauseshot() -> void:
 	_save_shot("user://shots/pause.png")
 	var top: int = menu._hover
 	var right := menu.wedge_at(PauseMenu.MID + Vector2(320, 0))
-	menu.press(5)
-	var asked: bool = menu._sure == 5 and hud.pause_spell.is_open
+	var restart := -1
+	var settings := -1
+	var to_title := -1
+	for i in menu._items.size():
+		match String(menu._items[i].title):
+			"Restart": restart = i
+			"Settings": settings = i
+			"Main Menu": to_title = i
+	var no_lab := not menu._items.any(func(it: Dictionary) -> bool: return String(it.title) == "Test Lab")
+	menu.press(restart)
+	var asked: bool = menu._sure == restart and hud.pause_spell.is_open
 	await wait.call(0.3)
 	_save_shot("user://shots/pause_sure.png")
 	menu.press(4)
 	await wait.call(0.4)
 	_save_shot("user://shots/pause_help.png")
 	menu._show_help(false)
+	menu.press(settings)
+	await wait.call(0.5)
+	_save_shot("user://shots/pause_settings.png")
+	var paged: bool = menu._page == &"settings" and menu._page_box != null
+	# the page's own rows walk with the arrows, and Esc goes back out
+	var down := InputEventKey.new()
+	down.physical_keycode = KEY_DOWN
+	down.pressed = true
+	menu.raw_input(down)
+	menu.raw_input(down)
+	await wait.call(0.2)
+	var walked: bool = menu._page_box.is_ancestor_of(menu.get_viewport().gui_get_focus_owner())
+	menu._open_page(&"controller")
+	await wait.call(0.5)
+	_save_shot("user://shots/pause_controller.png")
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	menu.raw_input(esc)
+	var back_to_settings: bool = menu._page == &"settings"
+	await wait.call(0.2)
+	menu.raw_input(esc)
+	await wait.call(0.2)
+	var back_out: bool = menu._page == &"" and hud.pause_spell.is_open
+	print("PAUSESHOT items=%d settings=%s walked=%s back=%s/%s main_menu=%d no_lab=%s" % [
+		menu._items.size(), paged, walked, back_to_settings, back_out, to_title, no_lab])
+	asked = asked and paged and walked and back_to_settings and back_out and to_title >= 0 and no_lab
 	menu.press(0)
 	await wait.call(0.6)
 	var ok: bool = top == 0 and right == 2 and asked and not hud.pause_spell.is_open and not get_tree().paused

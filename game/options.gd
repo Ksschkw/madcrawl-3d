@@ -10,6 +10,7 @@ static func sound() -> void:
 static var input_is_pad := false
 static var _pad_inited := false
 static var last_pad := -1      ## the controller that last did something: the one we read
+static var swap_sticks := false ## the left stick turns the view and the right one walks (Controller settings)
 
 
 static func note_input(event: InputEvent) -> void:
@@ -75,6 +76,8 @@ static func unmapped_ds(jid: int) -> bool:
 static func stick(jid: int, right: bool, dead := 0.3) -> Vector2:
 	if jid < 0:
 		return Vector2.ZERO
+	if swap_sticks:
+		right = not right
 	var ax := JOY_AXIS_RIGHT_X if right else JOY_AXIS_LEFT_X
 	var ay := JOY_AXIS_RIGHT_Y if right else JOY_AXIS_LEFT_Y
 	if right and unmapped_ds(jid):
@@ -241,11 +244,18 @@ static func apply_controller() -> void:
 	if not Input.get_connected_joypads().is_empty() and not _pad_inited:
 		_pad_inited = true
 		input_is_pad = true
+	swap_sticks = bool(Profile.data.options.get("pad_swap_sticks", false))
+	# walking is on the left stick, or on the right one when the sticks are swapped (a DualShock the
+	# system does not know reports the right stick's up-down on axis 5)
+	var walk_x := JOY_AXIS_RIGHT_X if swap_sticks else JOY_AXIS_LEFT_X
+	var walk_y := JOY_AXIS_LEFT_Y
+	if swap_sticks:
+		walk_y = JOY_AXIS_TRIGGER_RIGHT if unmapped_ds(active_pad()) else JOY_AXIS_RIGHT_Y
 	var axes := {
-		&"move_forward": [JOY_AXIS_LEFT_Y, -1.0],
-		&"move_back": [JOY_AXIS_LEFT_Y, 1.0],
-		&"move_left": [JOY_AXIS_LEFT_X, -1.0],
-		&"move_right": [JOY_AXIS_LEFT_X, 1.0],
+		&"move_forward": [walk_y, -1.0],
+		&"move_back": [walk_y, 1.0],
+		&"move_left": [walk_x, -1.0],
+		&"move_right": [walk_x, 1.0],
 	}
 	# L2 / LT (throw) and R2 / RT (explore) are read by the player through Options.trigger, so a
 	# pad whose triggers rest at -1 or sit on other axes still works

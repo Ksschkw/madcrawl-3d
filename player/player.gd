@@ -1756,9 +1756,13 @@ func _joy_look(delta: float) -> void:
 		_rt_down = false
 	var rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
 	var ry := Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT if unmapped_ds else JOY_AXIS_RIGHT_Y)
+	if Options.swap_sticks:
+		# swapped in the Controller settings: the left stick turns the view
+		rx = Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
+		ry = Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y)
 	# an axis that sits away from the middle when first seen is a trigger or a broken pad: not used
-	var xk := "%d:rx" % jid
-	var yk := "%d:ry" % jid
+	var xk := "%d:rx%d" % [jid, int(Options.swap_sticks)]
+	var yk := "%d:ry%d" % [jid, int(Options.swap_sticks)]
 	if absf(rx) < 0.60:
 		_joy_axis_ok[xk] = true
 	if absf(ry) < 0.60:
