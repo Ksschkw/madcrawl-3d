@@ -1040,6 +1040,10 @@ class UpgradePulse extends Control:
 func set_tutorial_slow(on: bool) -> void:
 	if _grey_tw:
 		_grey_tw.kill()
+		_grey_tw = null
+	# asked before the grey screen exists (the HUD not built yet): nothing to fade
+	if _grey_mat == null or _grey_fx == null or not is_inside_tree():
+		return
 	if on:
 		_grey_fx.visible = true
 		_grey_tw = create_tween().set_ignore_time_scale(true)
