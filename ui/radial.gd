@@ -32,7 +32,6 @@ var _card_name: Label
 var _card_note: Label
 var _on_outer := false
 var _opened_ms := 0
-var _pad_repeat := PadNav.Repeat.new()
 
 
 func _init(the_player: Player) -> void:
@@ -230,11 +229,11 @@ func _say() -> void:
 		_card_icon.texture = GameTheme.icon(OUTER[segment][2])
 		_card_icon.modulate = GameTheme.RUNE
 		_card_name.text = OUTER[segment][0]
-		_card_note.text = "nothing of that" if _entries.is_empty() else ("stick up / down: pick one  ·  [%s] use" % Options.btn_short(&"confirm") if Options.using_controller() else "move in to choose")
+		_card_note.text = "nothing of that" if _entries.is_empty() else ("right stick: point at one  ·  [%s] use" % Options.btn_short(&"confirm") if Options.using_controller() else "move in to choose")
 	elif e.is_empty():
 		_card_icon.texture = null
 		_card_name.text = ""
-		_card_note.text = "stick left / right: kind\nstick up / down: thing  ·  [%s] use" % Options.btn_short(&"confirm") if Options.using_controller() else "move the mouse, then let go"
+		_card_note.text = "left stick: point at a kind\nright stick: point at a thing  ·  [%s] use" % Options.btn_short(&"confirm") if Options.using_controller() else "move the mouse, then let go"
 	else:
 		_card_icon.texture = GameTheme.icon(e.icon)
 		_card_icon.modulate = e.color
@@ -344,19 +343,22 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	var jid := Options.active_pad()
 	if jid >= 0:
-		# left stick picks the kind on the outer ring, right stick the thing on the inner ring
-		# left stick: left / right steps to the next kind, up / down to the next thing of it,
-		# one step per push; the right stick points straight at a thing
-		var d := _pad_repeat.tick(real)
-		if d.x != 0.0:
-			step_kind(int(d.x))
-		elif d.y != 0.0:
-			step_thing(int(d.y))
+		# both sticks point straight at what you want, like the mouse does: the left stick at a kind
+		# on the outer ring (any of the nine, from any side), the right stick at a thing of that
+		# kind on the inner ring. Letting go of a stick keeps what it last pointed at.
+		var ls := Options.stick(jid, false, 0.6)
+		if ls != Vector2.ZERO:
+			var want_s := _sector(ls, OUTER.size())
+			if want_s != segment:
+				point(Vector2.from_angle(angle_of(want_s, OUTER.size())) * (R_OUT - 32.0))
 		var rs := Options.stick(jid, true, 0.6)
-		if rs != Vector2.ZERO and not _entries.is_empty():
-			var want_i := _sector(rs, _entries.size())
-			if want_i != item:
-				point(Vector2.from_angle(angle_of(want_i, _entries.size())) * R_ITEM)
+		if rs != Vector2.ZERO:
+			if segment < 0:
+				point(Vector2.from_angle(angle_of(_sector(rs, OUTER.size()), OUTER.size())) * (R_OUT - 32.0))
+			elif not _entries.is_empty():
+				var want_i := _sector(rs, _entries.size())
+				if want_i != item:
+					point(Vector2.from_angle(angle_of(want_i, _entries.size())) * R_ITEM)
 	var moving := false
 	for i in OUTER.size():
 		var want := 1.0 if i == segment else 0.0

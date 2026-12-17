@@ -368,6 +368,16 @@ func _scenes_tab(page: VBoxContainer) -> void:
 	tools.add_child(_button("Font Lab", func() -> void:
 		close()
 		world.add_child(load("res://ui/font_lab.gd").new()), GameTheme.RUNE))
+	var looks := _section(page, "MAIN MENU LOOKS  (PLAY comes back here)")
+	for spec: Array in [[0, "Pillared hall"], [1, "Pillared hall, other seed"], [2, "Capsule wall"]]:
+		var which: int = spec[0]
+		looks.add_child(_button(String(spec[1]), func() -> void:
+			close()
+			TitleScreen.forced_cover = which
+			var t := TitleScreen.new()
+			t.preview = true
+			world.add_child(t)
+			t.ready_to_play(), GameTheme.RUNE))
 
 
 func _you_tab(page: VBoxContainer) -> void:

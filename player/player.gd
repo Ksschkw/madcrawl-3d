@@ -1775,11 +1775,15 @@ func _joy_look(delta: float) -> void:
 	else:
 		_stick_same_t = 0.0
 	_stick_last = raw
-	if not _stick_stuck and _stick_same_t > 1.5 and raw.length() > eff_dz and raw.length() < 0.85:
+	# a thumb is never this still: a reading that has not changed at all for a third of a second is
+	# one the driver left behind when the stick sprang back, so it counts as let go (any change at
+	# all, even a hair, gives the stick back at once)
+	if not _stick_stuck and _stick_same_t > 0.35 and raw.length() > eff_dz and raw.length() < 0.95:
 		_stick_stuck = true
 		_stick_stuck_at = raw
-	elif _stick_stuck and raw.distance_to(_stick_stuck_at) > 0.08:
+	elif _stick_stuck and raw.distance_to(_stick_stuck_at) > 0.012:
 		_stick_stuck = false
+		_stick_same_t = 0.0
 	if _stick_stuck:
 		return
 	if lock != null:
@@ -1804,7 +1808,7 @@ func _joy_look(delta: float) -> void:
 	if slen <= eff_dz:
 		return
 	var mag := clampf((slen - eff_dz) / maxf(0.05, 1.0 - eff_dz), 0.0, 1.0)
-	var look_v := raw.normalized() * (mag * mag)
+	var look_v := raw.normalized() * pow(mag, 1.6)
 	if pad_invert_y:
 		look_v.y = -look_v.y
 	_look(look_v * pad_sens * delta)

@@ -37,6 +37,7 @@ var _medals: Array = []            ## [Medal, station] along the bottom
 var _pad_was := false
 var _pick := -1                    ## medal lit by the keys or a controller (-1: none, the mouse leads)
 var _pad_repeat := PadNav.Repeat.new()
+var _menu_hint: HBoxContainer
 
 
 func _ready() -> void:
@@ -106,13 +107,18 @@ void fragment() {
 			var a := PI + (i - 12.5 + (course % 2) * 0.5) * 0.115
 			var stone := Color("453c3a").lerp(Color("2f2a34"), rng.randf())
 			Look.part(self, Look.box(Vector3(1.0, 0.72, 0.6 + rng.randf() * 0.2)), stone, Vector3(sin(a) * 8.6, 0.36 + course * 0.74, cos(a) * 8.6 + 0.6), Vector3(0, a, 0))
-	# the vats the clones come out of, glowing against the wall
+	# the vats the clones come out of, glowing against the wall: the same capsules every floor
+	# starts in, so the camp and the dungeon are one place
+	var number := 41
 	for x: float in [-6.7, -5.4, 5.4, 6.7]:
 		var at := Vector3(x, 0, -3.6 - (6.7 - absf(x)) * 0.9)
-		Look.part(self, Look.cyl(0.55, 0.62, 0.35, 12), Props.BRASS, at + Vector3(0, 0.18, 0))
-		Look.part(self, Look.cyl(0.46, 0.46, 1.9, 12), Color("2f8a86"), at + Vector3(0, 1.3, 0), Vector3.ZERO, 0.45)
-		Look.part(self, Look.ball(0.46), Color("2f8a86"), at + Vector3(0, 2.25, 0), Vector3.ZERO, 0.45)
-		Look.part(self, Look.cyl(0.52, 0.52, 0.14, 12), Props.BRASS, at + Vector3(0, 2.3, 0))
+		var pod := CapsuleRow.pod(self, at, number)
+		var root: Node3D = pod.root
+		root.scale = Vector3.ONE * 0.82
+		root.rotation.y = PI + atan2(-at.x, -at.z + FIRE_AT.z) * 0.6
+		CapsuleRow.sleeper(pod.glass)
+		number += 1
+	_build_trader()
 	_campfire()
 	_build_pedestals()
 	_build_journal()
@@ -176,14 +182,12 @@ func _build_pedestals() -> void:
 		var rank := int(_grudges[who].get("rank", 0)) if taken else 0
 		var high := 0.7 + rank * 0.22 if taken else 0.5
 		var stone := Color("6a6066") if taken else Color("3c3740")
-		Look.part(self, Look.cyl(0.95, 1.05, 0.18, 16), stone.darkened(0.25), at + Vector3(0, 0.09, 0))
-		Look.part(self, Look.cyl(0.72, 0.8, high, 16), stone, at + Vector3(0, 0.18 + high * 0.5, 0))
-		Look.part(self, Look.cyl(0.88, 0.82, 0.16, 16), stone.lightened(0.15), at + Vector3(0, 0.26 + high, 0))
+		_plinth(at, high, stone, taken)
 		if not taken:
 			_sign("?", at + Vector3(0, high + 1.1, 0), Color("6a6478"), 130).no_depth_test = false
 			continue
 		var metal: Color = METAL[clampi(rank, 0, 2)]
-		Look.part(self, Look.cyl(0.8, 0.8, 0.1, 16), metal, at + Vector3(0, 0.3 + high * 0.72, 0))
+		_band(at, high, metal)
 		var toward := (HOME_EYE - at).normalized()
 		var yaw := atan2(toward.x, toward.z)
 		for s in rank + 1:
@@ -207,31 +211,103 @@ func _build_pedestals() -> void:
 		_plates.append(plate)
 
 
+## One grudge's pedestal: a stepped eight-sided plinth, a shaft bound in iron, a carved cap and
+## (for a living grudge) the candles somebody keeps lit for it. Drawn in the dungeon's ink.
+func _plinth(at: Vector3, high: float, stone: Color, taken: bool) -> void:
+	var p := Node3D.new()
+	p.position = at
+	add_child(p)
+	var dark := stone.darkened(0.3)
+	Look.part(p, Look.cyl(1.08, 1.16, 0.12, 8), dark, Vector3(0, 0.06, 0), Vector3(0, PI / 8.0, 0))
+	Look.part(p, Look.cyl(0.92, 1.0, 0.12, 8), stone.darkened(0.15), Vector3(0, 0.18, 0), Vector3(0, PI / 8.0, 0))
+	Look.part(p, Look.cyl(0.66, 0.74, high, 8), stone, Vector3(0, 0.24 + high * 0.5, 0), Vector3(0, PI / 8.0, 0))
+	# iron straps down the shaft, and rivets where they bite
+	for k in 4:
+		var a := k * PI * 0.5
+		var out := Vector3(sin(a), 0, cos(a))
+		Look.part(p, Look.box(Vector3(0.1, high, 0.05)), Color("2a2630"), out * 0.69 + Vector3(0, 0.24 + high * 0.5, 0), Vector3(0, a, 0))
+		for y: float in [0.34, 0.14 + high]:
+			Look.part(p, Look.ball(0.04), Color("6a6470"), out * 0.73 + Vector3(0, y, 0))
+	# the cap: a lip, a slab, and the iron teeth round its edge
+	Look.part(p, Look.cyl(0.8, 0.68, 0.1, 8), stone.lightened(0.08), Vector3(0, 0.29 + high, 0), Vector3(0, PI / 8.0, 0))
+	Look.part(p, Look.cyl(0.9, 0.9, 0.1, 8), stone.lightened(0.15), Vector3(0, 0.39 + high, 0), Vector3(0, PI / 8.0, 0))
+	if not taken:
+		# an empty one is chipped: a bite out of its cap and the piece on the floor
+		Look.part(p, Look.box(Vector3(0.36, 0.14, 0.3)), stone.lightened(0.1), Vector3(0.95, 0.31, 0.55), Vector3(0.3, 0.7, 0.4))
+		Look.outline(p, 0.012)
+		return
+	for k in 8:
+		var a := k * TAU / 8.0
+		Look.part(p, Look.cone(0.06, 0.2), Color("3a3440"), Vector3(sin(a) * 0.86, 0.54 + high, cos(a) * 0.86))
+	# candles on the lower step, toward whoever looks
+	for c: Array in [[-0.62, 0.2], [0.55, 0.14], [-0.3, 0.12]]:
+		var spot := Vector3(c[0], 0.24, 0.0)
+		spot.z = sqrt(maxf(0.0, 0.92 * 0.92 - spot.x * spot.x)) - 0.08
+		Look.part(p, Look.cyl(0.05, 0.055, c[1], 8), Color("efe3c0"), spot + Vector3(0, c[1] * 0.5, 0))
+		Look.part(p, Look.ball(0.045, 0.1), Color("ffc860"), spot + Vector3(0, c[1] + 0.06, 0), Vector3.ZERO, 2.4)
+	Look.outline(p, 0.012)
+
+
+## The metal of a grudge's rank, as a band round its pedestal.
+func _band(at: Vector3, high: float, metal: Color) -> void:
+	var b := Look.part(self, Look.cyl(0.78, 0.78, 0.12, 8), metal, at + Vector3(0, 0.3 + high * 0.72, 0), Vector3(0, PI / 8.0, 0), 0.25)
+	Look.outline(b, 0.01)
+
+
 func _build_trader() -> void:
 	var stall := Node3D.new()
 	stall.position = TRADER_AT
 	stall.rotation.y = 0.75
 	add_child(stall)
-	for x: float in [-1.1, 1.1]:
-		Look.part(stall, Look.cyl(0.07, 0.08, 2.3, 8), Props.WOOD_DARK, Vector3(x, 1.15, -0.5))
+	# posts with brass caps
+	for x: float in [-1.15, 1.15]:
+		Look.part(stall, Look.cyl(0.09, 0.1, 0.16, 8), Props.WOOD_DARK.darkened(0.2), Vector3(x, 0.08, -0.5))
+		Look.part(stall, Look.cyl(0.065, 0.075, 2.35, 8), Props.WOOD_DARK, Vector3(x, 1.25, -0.5))
+		Look.part(stall, Look.ball(0.1), Props.BRASS, Vector3(x, 2.48, -0.5))
+	# a striped awning, its edge cut in scallops
 	for i in 6:
-		Look.part(stall, Look.box(Vector3(0.42, 0.07, 1.2)), Color("9c2418") if i % 2 == 0 else Color("e8d9b0"), Vector3(-1.05 + i * 0.42, 2.34, -0.2), Vector3(0.22, 0, 0))
-	Look.part(stall, Look.box(Vector3(2.4, 0.12, 0.9)), Props.WOOD, Vector3(0, 0.92, 0.1))
-	Look.part(stall, Look.box(Vector3(2.2, 0.86, 0.1)), Props.WOOD_DARK, Vector3(0, 0.45, 0.5))
-	# her kettle, a row of bottles and the shards she takes
-	Look.part(stall, Look.ball(0.3, 0.46), Props.BRASS, Vector3(-0.7, 1.22, 0.05))
-	Look.part(stall, Look.cyl(0.05, 0.09, 0.4, 8), Props.BRASS, Vector3(-0.38, 1.3, 0.05), Vector3(0, 0, -0.9))
+		var col := Color("9c2418") if i % 2 == 0 else Color("e8d9b0")
+		Look.part(stall, Look.box(Vector3(0.42, 0.05, 1.25)), col, Vector3(-1.05 + i * 0.42, 2.36, -0.15), Vector3(0.24, 0, 0))
+		Look.part(stall, Look.box(Vector3(0.2, 0.2, 0.03)), col, Vector3(-1.05 + i * 0.42, 2.12, 0.47), Vector3(0, 0, PI * 0.25))
+	# the counter: a top with a lip, boards down the front, a kick at the foot
+	Look.part(stall, Look.box(Vector3(2.5, 0.1, 0.95)), Props.WOOD, Vector3(0, 0.95, 0.1))
+	Look.part(stall, Look.box(Vector3(2.56, 0.05, 1.0)), Props.WOOD.lightened(0.12), Vector3(0, 1.02, 0.1))
+	for i in 7:
+		Look.part(stall, Look.box(Vector3(0.32, 0.86, 0.08)), Props.WOOD_DARK.lerp(Props.WOOD, 0.25 * (i % 3)), Vector3(-1.05 + i * 0.35, 0.47, 0.55))
+	Look.part(stall, Look.box(Vector3(2.4, 0.12, 0.12)), Props.WOOD_DARK.darkened(0.25), Vector3(0, 0.06, 0.6))
+	Look.part(stall, Look.box(Vector3(2.44, 0.08, 0.1)), Props.BRASS, Vector3(0, 0.84, 0.6), Vector3.ZERO, 0.15)
+	# her kettle, her scales, a row of bottles and the shards she takes
+	Look.part(stall, Look.ball(0.26, 0.4), Props.BRASS, Vector3(-0.8, 1.24, 0.05))
+	Look.part(stall, Look.cyl(0.1, 0.14, 0.08, 10), Props.BRASS.darkened(0.2), Vector3(-0.8, 1.46, 0.05))
+	Look.part(stall, Look.cyl(0.04, 0.08, 0.36, 8), Props.BRASS, Vector3(-0.52, 1.3, 0.05), Vector3(0, 0, -0.9))
+	Look.part(stall, Look.cyl(0.03, 0.03, 0.55, 6), Props.BRASS.darkened(0.1), Vector3(-0.25, 1.32, -0.2))
+	Look.part(stall, Look.box(Vector3(0.5, 0.025, 0.025)), Props.BRASS, Vector3(-0.25, 1.58, -0.2))
+	for sx: float in [-0.22, 0.22]:
+		Look.part(stall, Look.cyl(0.09, 0.06, 0.03, 10), Props.BRASS, Vector3(-0.25 + sx, 1.42, -0.2))
 	for i in 4:
 		var col: Color = [Color("e0435a"), Color("4a9ae0"), Color("7ac843"), Color("e0b030")][i]
-		Look.part(stall, Look.ball(0.11), col, Vector3(0.05 + i * 0.26, 1.09, 0.2), Vector3.ZERO, 0.6)
-		Look.part(stall, Look.cyl(0.035, 0.045, 0.14, 8), Color("cfc6b4"), Vector3(0.05 + i * 0.26, 1.22, 0.2))
+		var bx := 0.1 + i * 0.24
+		Look.part(stall, Look.ball(0.1, 0.18), col, Vector3(bx, 1.13, 0.22), Vector3.ZERO, 0.6)
+		Look.part(stall, Look.cyl(0.03, 0.04, 0.12, 8), Color("cfc6b4"), Vector3(bx, 1.27, 0.22))
+		Look.part(stall, Look.cyl(0.035, 0.03, 0.05, 6), Props.WOOD, Vector3(bx, 1.35, 0.22))
 	for i in 3:
-		Look.part(stall, Look.cone(0.09, 0.34), Color("ffd24a"), Vector3(0.75 + i * 0.13, 1.14, -0.15 + i * 0.07), Vector3(0, 0, (i - 1) * 0.35), 1.4)
+		Look.part(stall, Look.cone(0.09, 0.34), Color("ffd24a"), Vector3(0.85 + i * 0.13, 1.21, -0.15 + i * 0.07), Vector3(0, 0, (i - 1) * 0.35), 1.4)
+	# a lantern hung under the awning
+	Look.part(stall, Look.cyl(0.01, 0.01, 0.3, 4), Color("2a2630"), Vector3(0.6, 2.05, 0.15))
+	Look.part(stall, Look.cyl(0.08, 0.1, 0.2, 6), Props.BRASS.darkened(0.2), Vector3(0.6, 1.82, 0.15))
+	Look.part(stall, Look.ball(0.07), Color("ffd08a"), Vector3(0.6, 1.8, 0.15), Vector3.ZERO, 2.2)
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0.6, 1.75, 0.5)
+	glow.light_color = Color("ffc880")
+	glow.light_energy = 0.9
+	glow.omni_range = 3.2
+	stall.add_child(glow)
+	Look.outline(stall, 0.011)
 	var barrel := Props.barrel()
-	barrel.position = Vector3(1.55, 0, 0.3)
+	barrel.position = Vector3(1.65, 0, 0.3)
 	stall.add_child(barrel)
 	var crate := Props.crate()
-	crate.position = Vector3(-1.7, 0, 0.1)
+	crate.position = Vector3(-1.8, 0, 0.1)
 	stall.add_child(crate)
 	var mother := PlayerBody.make()
 	if mother:
@@ -478,9 +554,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		match (event as InputEventJoypadButton).button_index:
 			JOY_BUTTON_A:
 				_accept()
-			JOY_BUTTON_B:
+			JOY_BUTTON_B, JOY_BUTTON_START:
 				if _station != &"":
 					_home()
+				else:
+					_to_title()
 			JOY_BUTTON_LEFT_SHOULDER:
 				_cycle(-1)
 			JOY_BUTTON_RIGHT_SHOULDER:
@@ -504,6 +582,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ESCAPE, KEY_BACKSPACE:
 			if _station != &"":
 				_home()
+			elif (event as InputEventKey).physical_keycode == KEY_ESCAPE:
+				_to_title()
+
+
+## By the fire, Esc (or B / Circle) leaves the camp for the main menu. The next run starts there.
+func _to_title() -> void:
+	if _descending or Transition.busy():
+		return
+	_descending = true
+	Sfx.play(&"ui_pick", -6.0, 0.8)
+	var main_script := load("res://game/main.gd") as GDScript
+	main_script.set(&"_title_shown", false)
+	Run.new_run()
+	Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://game/main.tscn"), "MADCRAWL")
 
 
 ## Arrows, WASD, the D-pad or the stick. By the fire: walk the medals along the bottom. On a page:
@@ -566,6 +658,10 @@ func _light(i: int) -> void:
 ## With a controller the medals have no number keys: the lit one shows the button that takes you.
 func _relabel_medals() -> void:
 	var pad := Options.using_controller()
+	if _menu_hint:
+		for ch in _menu_hint.get_children():
+			ch.queue_free()
+		_menu_hint.add_child(KeyHint.new(Options.btn_short(&"back") if pad else "Esc", "main menu").tint(GameTheme.RUNE, true))
 	var keys := ["1", "2", "3", "Enter"]
 	for i in _medals.size():
 		var m: Control = _medals[i][0]
@@ -610,6 +706,10 @@ func _build_ui() -> void:
 	_shards.offset_right = -34
 	_shards.offset_top = 24
 	_ui.add_child(_shards)
+
+	_menu_hint = HBoxContainer.new()
+	_menu_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(_menu_hint)
 
 	var bar := Control.new()
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)

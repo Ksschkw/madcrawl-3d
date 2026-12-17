@@ -806,7 +806,10 @@ func _refresh_pad_help() -> void:
 	if _pad_help == null:
 		return
 	var style := Options.pad_style_resolved()
-	var want_show := Options.using_controller() and ((pause_spell != null and pause_spell.is_open) or (_controls_full and _controls != null and _controls.modulate.a > 0.5))
+	# only beside the full controls card the player asked for: over the pause menu it hid the
+	# choices (the pause menu has its own controller help page)
+	var want_show := Options.using_controller() and not (pause_spell != null and pause_spell.is_open) \
+		and _controls_full and _controls != null and _controls.modulate.a > 0.5
 	_pad_help.visible = want_show
 	if not want_show or style == _pad_style_shown:
 		return

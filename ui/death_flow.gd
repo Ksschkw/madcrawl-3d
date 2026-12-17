@@ -136,7 +136,7 @@ func _show_report() -> void:
 		(mark as Stamp).stars = int(_promo.get("rank", 0)) + 1
 		_stamps.append(mark)
 
-	_seal = _medal("NEXT", Options.btn_short(&"confirm") if Options.using_controller() else "Space", RED, 62.0)
+	_seal = _medal("NEXT", "Space", RED, 62.0, null, &"confirm")
 	_seal.position = Vector2(_sheet.position.x + _sheet.size.x - 70, view.y - 180)
 	_seal.modulate.a = 0.0
 	_seal.pressed.connect(_advance)
@@ -287,7 +287,7 @@ func _show_promotion() -> void:
 	_root.add_child(banner)
 	_tween().tween_property(banner, ^"position:y", view.y - banner.size.y - 30.0, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_sheet = banner
-	_seal = _medal("NEXT", Options.btn_short(&"confirm") if Options.using_controller() else "Space", RED, 58.0)
+	_seal = _medal("NEXT", "Space", RED, 58.0, null, &"confirm")
 	_seal.position = Vector2(banner.position.x + banner.size.x - 90, view.y - banner.size.y - 130.0)
 	_seal.pressed.connect(_advance)
 	_stage = &"crowing"
@@ -334,10 +334,10 @@ func _show_summary() -> void:
 		b.position = Vector2(box.size.x * 0.5 - 210 + i * 150, 232)
 		box.add_child(b)
 
-	var again := _medal("PLAY AGAIN", Options.btn_short(&"confirm") if Options.using_controller() else "R", Color("b86a14"), 86.0, box)
+	var again := _medal("PLAY AGAIN", "R", Color("b86a14"), 86.0, box, &"confirm")
 	again.position = Vector2(box.size.x * 0.5 - 230, 372)
 	again.pressed.connect(_play_again)
-	var camp := _medal("MEMORY", Options.btn_short(&"back") if Options.using_controller() else "B", Color("41364f"), 68.0, box)
+	var camp := _medal("MEMORY", "B", Color("41364f"), 68.0, box, &"back")
 	camp.position = Vector2(box.size.x * 0.5 + 90, 390)
 	camp.pressed.connect(_go_camp)
 	box.scale = Vector2.ONE * 0.7
@@ -385,6 +385,7 @@ func _go_camp() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	Options.note_input(event)
 	if event is InputEventJoypadButton:
 		get_viewport().set_input_as_handled()
 		if not event.pressed or Transition.busy():
@@ -428,10 +429,14 @@ static func _ink(text: String, font: Font, size: int, col: Color, centred := fal
 	return l
 
 
-func _medal(text: String, key: String, col: Color, radius: float, parent: Control = null) -> Medal:
+## key: the keyboard's key; pad: the button's name for Options.btn_short, shown instead while a
+## controller is in hand (it follows the hand that last moved, so it is always the right one)
+func _medal(text: String, key: String, col: Color, radius: float, parent: Control = null, pad := &"") -> Medal:
 	var m := Medal.new()
 	m.text = text
 	m.key = key
+	m.kb_key = key
+	m.pad_key = pad
 	m.colour = col
 	m.size = Vector2.ONE * radius * 2.0
 	m.pivot_offset = m.size * 0.5
@@ -446,6 +451,8 @@ class Medal extends Control:
 	var key := ""
 	var colour := Color.RED
 	var hot := false
+	var kb_key := ""
+	var pad_key := &""
 	var _t := 0.0
 
 	func _ready() -> void:
@@ -461,6 +468,8 @@ class Medal extends Control:
 
 	func _process(delta: float) -> void:
 		_t += delta / maxf(Engine.time_scale, 0.02)
+		if pad_key != &"":
+			key = Options.btn_short(pad_key) if Options.using_controller() else kb_key
 		queue_redraw()
 
 	func _gui_input(event: InputEvent) -> void:

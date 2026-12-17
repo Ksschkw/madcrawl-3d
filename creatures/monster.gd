@@ -859,7 +859,7 @@ func show_nameplate() -> void:
 
 
 func hold_stolen_weapon(wid: StringName) -> void:
-	if Defs.weapons.has(wid):
+	if Defs.items.has(wid):
 		set_meta(&"held_weapon_id", wid)
 	var thing := Items.model_for(&"weapon", wid)
 	if thing == null:
@@ -2107,7 +2107,7 @@ func die(by: Node3D) -> void:
 	if has_meta(&"held_weapon_id") and world and world.has_method(&"_loot"):
 		var hwid := StringName(get_meta(&"held_weapon_id"))
 		remove_meta(&"held_weapon_id")
-		if Defs.weapons.has(hwid):
+		if Defs.items.has(hwid):
 			var w_loot: Loot = world._loot(&"weapon", hwid, cell())
 			if w_loot != null:
 				if w_loot.stack == null:
@@ -2117,7 +2117,7 @@ func die(by: Node3D) -> void:
 				if has_meta(&"held_weapon_runic"):
 					w_loot.stack.runic = StringName(get_meta(&"held_weapon_runic"))
 			if world.player:
-				world.player.said.emit("%s drops its %s!" % [display_name, String(Defs.weapons[hwid].get("name", hwid))])
+				world.player.said.emit("%s drops its %s!" % [display_name, String(Defs.items[hwid].get("name", hwid))])
 	if _nameplate and is_instance_valid(_nameplate):
 		_nameplate.visible = false
 	elif world and world.has_method(&"_loot") and _def.get("gear", &"") in [&"axe", &"warchief", &"cleaver"]:

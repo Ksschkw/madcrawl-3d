@@ -20,6 +20,8 @@ var _lift := PackedFloat32Array()
 var _sure := -1            ## a wedge asking to be clicked again before it throws the run away
 var _help := false
 var _help_box: Control
+var _help_pic: TextureRect
+var _help_grid: GridContainer
 var _t := 0.0
 var _items: Array[Dictionary] = []
 
@@ -278,15 +280,43 @@ func _build_help() -> void:
 	_help_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help_box.visible = false
 	add_child(_help_box)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override(&"h_separation", 30)
-	grid.add_theme_constant_override(&"v_separation", 7)
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_help_box.add_child(grid)
-	if hud:
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override(&"separation", 12)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_box.add_child(box)
+	_help_pic = TextureRect.new()
+	_help_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_help_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_help_pic.custom_minimum_size = Vector2(300, 200)
+	_help_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_help_pic)
+	_help_grid = GridContainer.new()
+	_help_grid.columns = 2
+	_help_grid.add_theme_constant_override(&"h_separation", 30)
+	_help_grid.add_theme_constant_override(&"v_separation", 7)
+	_help_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_help_grid)
+
+
+## The help page: the keys, or the controller in hand with its picture.
+func _fill_help() -> void:
+	if _help_grid == null:
+		return
+	for ch in _help_grid.get_children():
+		ch.queue_free()
+	var pad := Options.using_controller()
+	_help_pic.visible = pad
+	if pad:
+		var style := Options.pad_style_resolved()
+		var path := "res://assets/ui/controller_%s.png" % style
+		if ResourceLoader.exists(path):
+			_help_pic.texture = load(path)
+		for r: Array in Options.pad_rows(style == "dualshock"):
+			_help_grid.add_child(KeyHint.new(String(r[0]), String(r[1])).tint(GameTheme.RUNE, true))
+	elif hud:
 		for row: Array in hud.CONTROLS:
-			grid.add_child(KeyHint.new(row[0], row[1]).tint(GameTheme.RUNE, true))
+			_help_grid.add_child(KeyHint.new(row[0], row[1]).tint(GameTheme.RUNE, true))
 
 
 func _show_help(yes: bool) -> void:
@@ -295,6 +325,8 @@ func _show_help(yes: bool) -> void:
 	_sure = -1
 	if _help_box:
 		_help_box.visible = yes
+	if yes:
+		_fill_help()
 
 
 func _handoff_to_spell(spell: SpellCircle, paused_follow := false) -> void:

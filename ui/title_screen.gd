@@ -8,6 +8,11 @@ extends CanvasLayer
 signal dismissed
 
 static var open_now := false
+## The lab's look at one of the backdrops: -1 takes the next in turn, as a real launch does.
+static var forced_cover := -1
+const COVERS := 3      ## the backdrops: 0 and 1 the pillared hall, 2 the capsule wall
+## Opened from the lab only to be looked at: PLAY (or any way into a run) just closes it.
+var preview := false
 
 const ART := "res://ui/title/"
 const SLAM_AT := TitleDiorama.BURST_AT + 0.16   ## the name lands just after the fist
@@ -56,8 +61,15 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var options: Dictionary = Profile.data.options
 	var cover := int(options.get("cover", 2))
-	options["cover"] = (cover + 1) % 3
-	Profile.save()
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--cover="):
+			forced_cover = clampi(int(arg.trim_prefix("--cover=")), 0, COVERS - 1)
+	if forced_cover >= 0:
+		cover = forced_cover
+		forced_cover = -1
+	else:
+		options["cover"] = (cover + 1) % COVERS
+		Profile.save()
 
 	var black := ColorRect.new()
 	black.color = Color(0.016, 0.012, 0.022)
@@ -251,6 +263,13 @@ func _select(i: int) -> void:
 
 
 func _choose(id: StringName) -> void:
+	if preview and id in [&"play", &"new", &"lab", &"tutorial", &"quit"]:
+		_leaving = true
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		dismissed.emit()
+		queue_free()
+		return
 	match id:
 		&"play":
 			if _ready_to_play:
@@ -579,6 +598,25 @@ func _controller_settings(col: VBoxContainer) -> void:
 		Options.apply_controller())
 	_toggle(col, "Invert Y axis", "pad_invert_y", o)
 	_toggle(col, "Controller vibration", "pad_rumble", o)
+	# what the sticks report right now: let go of them and both should read close to 0
+	var live := GameTheme.label("", &"Bold")
+	live.add_theme_font_size_override(&"font_size", 18)
+	col.add_child(live)
+	var tick := Timer.new()
+	tick.wait_time = 0.1
+	tick.autostart = true
+	live.add_child(tick)
+	var show_live := func() -> void:
+		var jid := Options.active_pad()
+		if jid < 0:
+			live.text = "No controller found."
+			return
+		var ry_axis := JOY_AXIS_TRIGGER_RIGHT if Options.unmapped_ds(jid) else JOY_AXIS_RIGHT_Y
+		live.text = "Stick check (let go: both near 0)\nLeft  %+.2f  %+.2f     Right  %+.2f  %+.2f" % [
+			Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y),
+			Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X), Input.get_joy_axis(jid, ry_axis)]
+	tick.timeout.connect(show_live)
+	show_live.call()
 
 
 func _slider(col: VBoxContainer, text: String, from: float, to: float, value: float, changed: Callable) -> void:

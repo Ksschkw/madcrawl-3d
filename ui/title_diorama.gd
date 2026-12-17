@@ -62,18 +62,69 @@ func build(which: int) -> void:
 	_cast()
 
 
+## The wall every floor starts in: rows of capsules on stone ledges, curving round the room as the
+## rows do down there, each row on its own shelf with the rock behind. One in the low row is
+## open and empty: somebody already climbed out.
 func _capsule_backdrop() -> void:
 	var row := Node3D.new()
-	row.position = Vector3(-0.9, -0.35, -3.1)
+	row.position = Vector3(-0.8, -0.4, -9.5)
 	add_child(row)
+	var rock := Node3D.new()
+	row.add_child(rock)
+	const PER := 9
+	const RISE := 4.4                      ## one row's foot to the next: a capsule, its ledge and rock
+	const BEND := 6.5                      ## the radius the rows curve round
 	for tier in 2:
-		for i in 7:
-			var dx := (i - 3) * 1.24
-			var dz := absf(float(i - 3)) * 0.24
-			var p := CapsuleRow.pod(row, Vector3(dx, tier * 3.55, -dz), 100 + tier * 7 + i)
+		var foot := 1.6 + tier * RISE
+		for i in PER:
+			var a := (i - (PER - 1) * 0.5) * (CapsuleRow.PITCH * 1.08 / BEND)
+			var at := Vector3(sin(a) * BEND, foot, BEND - cos(a) * BEND)
+			# the shelf under it, with an iron bracket, and the rock behind it
+			Look.part(rock, Look.box(Vector3(1.36, 0.26, 1.25)), Color("3a3240"), at + Vector3(0, -0.13, 0.08), Vector3(0, -a, 0))
+			Look.part(rock, Look.box(Vector3(1.38, 0.07, 1.3)), Color("4c4452"), at + Vector3(0, 0.02, 0.08), Vector3(0, -a, 0))
+			Look.part(rock, Look.box(Vector3(0.1, 0.5, 0.5)), Props.IRON, at + Vector3(0, -0.45, -0.25).rotated(Vector3.UP, -a), Vector3(0.6, -a, 0))
+			Look.part(rock, Look.box(Vector3(1.42, RISE + 0.05, 0.5)), Color("3a3046").lerp(Color("2e2738"), _rng.randf()), at + Vector3(0, RISE * 0.5 - 0.3, -0.95).rotated(Vector3.UP, -a), Vector3(0, -a, 0))
+			if tier == 0:
+				Look.part(rock, Look.box(Vector3(1.42, foot + 0.5, 0.6)), Color("2c2534").lerp(Color("3a3046"), _rng.randf()), Vector3(at.x, (foot - 0.3) * 0.5, at.z) + Vector3(0, 0, -0.9).rotated(Vector3.UP, -a), Vector3(0, -a, 0))
+			var open := tier == 0 and i == 3
+			var p := CapsuleRow.pod(row, at, 100 + tier * PER + i)
 			var root: Node3D = p.root
-			root.rotation.y = -dx * 0.08
-	_light(Vector3(-0.9, 2.4, -1.6), Color(0.35, 1.0, 0.5), 2.4, 11.0)
+			root.rotation.y = -a
+			if open:
+				(p.glass as Node3D).visible = false
+			else:
+				CapsuleRow.sleeper(p.glass)
+	Look.bake(rock, "title_capsule_rock", 0.008)
+	_light(Vector3(-0.8, 3.2, -6.0), Color(0.35, 1.0, 0.5), 3.0, 12.0)
+	_light(Vector3(-0.8, 7.5, -6.5), Color(0.35, 1.0, 0.5), 1.8, 10.0)
+
+
+## Covers without the capsules stand in a pillared hall: two even rows of the dungeon's own
+## pillars with beams across, a few of them broken, as a big room of a floor is built.
+func _colonnade(hall: Node3D) -> void:
+	const STONE := Color("3e3548")
+	var broken := [_rng.randi_range(1, 3), _rng.randi_range(5, 7)]
+	for rank in 2:
+		var z := -4.2 - rank * 3.0
+		var step := 2.3 + rank * 0.4
+		for i in 8:
+			var x := (i - 3.5) * step - 0.4
+			var pil := Props.pillar(STONE.darkened(rank * 0.12))
+			pil.position = Vector3(x, -0.12, z)
+			pil.scale = Vector3(0.85, 1.25, 0.85)
+			hall.add_child(pil)
+			if rank == 0 and i in broken:
+				# snapped: the top of it gone, its drum on the floor beside it
+				pil.scale.y = 0.62
+				Look.part(hall, Look.cone(0.42, 0.5), STONE.lightened(0.05), Vector3(x, 1.75, z), Vector3(0.1, _rng.randf() * TAU, -0.12))
+				var drum := Props.pillar(STONE)
+				drum.position = Vector3(x + 0.95, 0.15, z + 0.75)
+				drum.rotation = Vector3(0, _rng.randf_range(-0.6, 0.6), PI * 0.5)
+				drum.scale = Vector3(0.8, 0.45, 0.8)
+				hall.add_child(drum)
+			elif i < 7:
+				# a beam to the next one along
+				Look.part(hall, Look.box(Vector3(step, 0.36, 0.7)), STONE.lightened(0.04), Vector3(x + step * 0.5, 3.86, z))
 
 
 func leave() -> void:
@@ -124,20 +175,9 @@ func _stage() -> void:
 	var hall := Node3D.new()
 	add_child(hall)
 	Look.part(hall, Look.box(Vector3(30, 0.4, 16)), Color("1c1620"), Vector3(0, -0.3, -3))
-	for i in 9:
-		var x := -6.5 + i * 1.65 + _rng.randf_range(-0.4, 0.4)
-		var z := _rng.randf_range(-6.0, -3.6)
-		var h := _rng.randf_range(1.4, 4.6)
-		var lean := Vector3(_rng.randf_range(-0.09, 0.09), _rng.randf() * TAU, _rng.randf_range(-0.13, 0.13))
-		Look.part(hall, Look.cyl(0.26, 0.38, h, 7), Color("352d3e"), Vector3(x, h * 0.5 - 0.2, z), lean)
-		Look.part(hall, Look.box(Vector3(0.85, 0.22, 0.85)), Color("463b4e"), Vector3(x, -0.02, z), Vector3(0, _rng.randf() * TAU, 0))
-		if h > 3.0:
-			Look.part(hall, Look.box(Vector3(0.9, 0.26, 0.9)), Color("463b4e"), Vector3(x, h - 0.1, z), lean)
-		else:
-			# snapped off: a jagged stump and the rest of it on the floor
-			Look.part(hall, Look.cone(0.24, 0.45), Color("463b4e"), Vector3(x, h - 0.05, z), lean)
-			Look.part(hall, Look.cyl(0.24, 0.26, 1.2, 7), Color("2f2838"), Vector3(x + 0.7, 0.1, z + 0.6), Vector3(0, _rng.randf() * TAU, 1.5))
-	Look.bake(hall, "title_hall", 0.008)
+	if cover != 2:
+		_colonnade(hall)
+	Look.bake(hall, "title_hall_%d" % cover, 0.008)
 	var ball := SphereMesh.new()
 	ball.radius = 0.008
 	ball.height = 0.016
