@@ -151,6 +151,10 @@ static func _build(text: Color, back: Color, panel: StyleBox, inner: StyleBox) -
 	ring.content_margin_right = 16
 	for pair: Array in [[&"normal", plain], [&"hover", hot], [&"pressed", hot], [&"disabled", off], [&"focus", ring]]:
 		t.set_stylebox(pair[0], &"Button", pair[1])
+	# sliders show the same ring when a controller or the arrows are on them
+	var slide_ring := _box(Color(TORCH, 0.0), TORCH, 2, false)
+	slide_ring.set_content_margin_all(2)
+	t.set_stylebox(&"focus", &"HSlider", slide_ring)
 	t.set_color(&"font_color", &"Button", text)
 	for key: StringName in [&"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
 		t.set_color(key, &"Button", INK if key != &"font_focus_color" else text)

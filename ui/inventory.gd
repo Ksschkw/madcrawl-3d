@@ -25,6 +25,7 @@ var _selected := 0           ## uid
 var _pick_scroll := 0        ## uid of a scroll waiting to be told what it is for; 0 = none
 var _pick_need: StringName   ## &"enchant" or &"identify"
 var _built := false
+var _menu_from: ItemSlot     ## the slot whose actions menu is open
 
 
 func _init(the_player: Player) -> void:
@@ -64,6 +65,7 @@ func _ready() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	left.add_child(scroll)
 	_grid = GridContainer.new()
 	_grid.columns = COLUMNS
@@ -207,6 +209,10 @@ func _refresh() -> void:
 	if _pick_scroll != 0:
 		_header.text = Options.adapt_text("CHOOSE WHAT TO %s    click or E     Esc keeps the scroll" % ("ENCHANT" if _pick_need == &"enchant" else "IDENTIFY"))
 		_header.modulate = GameTheme.TORCH
+	var refocus := -1
+	var owner_now := get_viewport().gui_get_focus_owner() if get_viewport() else null
+	if owner_now and owner_now.get_parent() == _grid:
+		refocus = owner_now.get_index()
 	for c in _grid.get_children():
 		_grid.remove_child(c)
 		c.queue_free()
@@ -225,6 +231,9 @@ func _refresh() -> void:
 		_wire(slot)
 		if i < shown.size():
 			slot.show_stack(shown[i], shown[i].uid in player.equipped.values())
+	if refocus >= 0 and _grid.get_child_count() > 0:
+		var back := _grid.get_child(mini(refocus, _grid.get_child_count() - 1)) as Control
+		back.grab_focus.call_deferred()
 	for key: StringName in _equipped:
 		(_equipped[key] as ItemSlot).show_stack(pack.get_uid(player.equipped.get(key, 0)))
 	for i in 4:
@@ -253,15 +262,23 @@ func _read(s: ItemStack) -> void:
 	if def.cat in [&"weapon", &"armour"]:
 		held = player.pack.get_uid(player.equipped.get(def.cat, 0))
 	if _pick_scroll != 0:
-		_card.show_item(s, held, [[Options.btn_short(&"use"), String(_pick_need)], [Options.btn_short(&"back"), "cancel"]], player.strength)
+		var pick_key := Options.btn_short(&"confirm") if Options.using_controller() else "E"
+		_card.show_item(s, held, [[pick_key, String(_pick_need)], [Options.btn_short(&"back"), "cancel"]], player.strength)
 		return
 	var keys := []
-	if player.primary_use(s) != &"":
-		keys.append(["E", String(player.primary_use(s))])
-	if player.can_do(s, &"throw"):
-		keys.append(["T", "throw"])
-	keys.append(["Q", "drop"])
-	keys.append(["1-4", "quick slot"])
+	if Options.using_controller():
+		keys.append([Options.btn_short(&"confirm"), "actions"])
+		if player.primary_use(s) != &"":
+			keys.append([Options.btn_short(&"west"), String(player.primary_use(s))])
+		keys.append([Options.btn_short(&"tabs"), "tabs"])
+		keys.append([Options.btn_short(&"back"), "close"])
+	else:
+		if player.primary_use(s) != &"":
+			keys.append(["E", String(player.primary_use(s))])
+		if player.can_do(s, &"throw"):
+			keys.append(["T", "throw"])
+		keys.append(["Q", "drop"])
+		keys.append(["1-4", "quick slot"])
 	_card.show_item(s, held, keys, player.strength)
 	for qi in _quick_btns.size():
 		var bound := s != null and player.quick[qi] == s.id
@@ -281,6 +298,9 @@ func _open_menu(at: ItemSlot) -> void:
 	for i in 4:
 		_menu_button(col, "Quick slot %d" % (i + 1), _bind.bind(i))
 	_menu.visible = true
+	_menu_from = at
+	if col.get_child_count() > 0:
+		(col.get_child(0) as Control).grab_focus.call_deferred()
 	_menu.reset_size()
 	var want := at.global_position - global_position + Vector2(at.size.x + 8, 0)
 	_menu.position = Vector2(minf(want.x, size.x - _menu.size.x - 8), minf(want.y, size.y - _menu.size.y - 8))
@@ -297,7 +317,11 @@ func _menu_button(col: VBoxContainer, text: String, then: Callable) -> void:
 
 
 func _close_menu() -> void:
+	var had := _menu.visible
 	_menu.visible = false
+	if had and _menu_from and is_instance_valid(_menu_from) and _menu_from.is_inside_tree():
+		_menu_from.grab_focus.call_deferred()
+	_menu_from = null
 	for c in _menu.get_children():
 		_menu.remove_child(c)
 		c.queue_free()
@@ -331,6 +355,66 @@ func _bind_uid(uid: int, i: int) -> void:
 	if s:
 		player.bind_quick(i, s.id)
 		_refresh()
+
+
+## While the actions menu is open the highlight stays inside it.
+func pad_root() -> Node:
+	return _menu if _menu.visible else self
+
+
+func _focused_slot() -> ItemSlot:
+	var f := get_viewport().gui_get_focus_owner()
+	return f as ItemSlot if f is ItemSlot else null
+
+
+## Controller buttons: A opens the actions for the highlighted thing (or chooses it for a
+## scroll), X / Square uses it straight away, LB / RB change tab, B shuts the menu or the pack.
+func raw_input(event: InputEvent) -> bool:
+	if not (event is InputEventJoypadButton and event.pressed):
+		return false
+	var b := (event as InputEventJoypadButton).button_index
+	if b in [JOY_BUTTON_B, JOY_BUTTON_START]:
+		if _menu.visible:
+			_close_menu()
+		else:
+			_pick_scroll = 0
+			wants_close.emit()
+		return true
+	if _menu.visible:
+		return false            # A presses the highlighted menu line, the D-pad walks it
+	var slot := _focused_slot()
+	if slot and slot.stack:
+		_selected = slot.stack.uid
+	match b:
+		JOY_BUTTON_A:
+			if slot == null:
+				return false    # a tab or a key button: just press it
+			if slot.stack == null:
+				return true
+			if _pick_scroll != 0:
+				_choose(slot.stack.uid)
+			else:
+				_read(slot.stack)
+				_open_menu(slot)
+			return true
+		JOY_BUTTON_X:
+			if _pick_scroll != 0:
+				if slot and slot.stack:
+					_choose(slot.stack.uid)
+				return true
+			var s := player.pack.get_uid(_selected)
+			if s and player.primary_use(s) != &"":
+				_use(player.primary_use(s))
+			return true
+		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
+			if _pick_scroll == 0:
+				_show_tab(posmod(_tab + (1 if b == JOY_BUTTON_RIGHT_SHOULDER else -1), TABS.size()))
+				Options.ui_tick(-10.0, 1.3)
+				var first := _grid.get_child(0) as Control if _grid.get_child_count() > 0 else null
+				if first:
+					first.grab_focus.call_deferred()
+			return true
+	return false
 
 
 func handle_key(event: InputEventKey) -> bool:

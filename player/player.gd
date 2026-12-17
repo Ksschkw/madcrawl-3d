@@ -61,6 +61,7 @@ var pad_invert_y := false
 var pad_rumble := true
 var _joy_axis_ok := {}
 var _rt_down := false
+var _lt_down := false
 var _l1_down_ms := -1          ## L1 / LB went down: a quick tap rolls, holding it opens the wheel
 var _l1_dev := -1
 var _stick_last := Vector2.ZERO
@@ -1657,10 +1658,11 @@ func _physics_process(delta: float) -> void:
 		focus_text = "[E] Set down %s\nF to throw it" % Breakable.NAMES.get(haul.held.kind, "it")
 		_heavy_charging = false
 		_buffered_swing = 0.0
+		var throw_now := _throw_pressed()
 		if not busy:
 			if Input.is_action_just_pressed(&"use") or (captured and Input.is_action_just_pressed(&"attack")):
 				haul.place()
-			elif Input.is_action_just_pressed(&"throw"):
+			elif throw_now:
 				haul.toss()
 		_joy_look(delta)
 		_feel(delta, Vector2(velocity.x, velocity.z).length())
@@ -1697,7 +1699,7 @@ func _physics_process(delta: float) -> void:
 		_kick()
 	if Input.is_action_just_pressed(&"use") and not busy:
 		_use()
-	if Input.is_action_just_pressed(&"throw") and not busy:
+	if _throw_pressed() and not busy:
 		_throw()
 	if Input.is_action_just_pressed(&"shout") and not busy:
 		shout()
@@ -1724,6 +1726,18 @@ func _l1_tick() -> void:
 		open_wheel()
 
 
+## F, or a pull of L2 / LT (once per pull: it has to be let go before the next).
+func _throw_pressed() -> bool:
+	var pull := Options.trigger(Options.active_pad(), true)
+	var edge := false
+	if pull > 0.5 and not _lt_down:
+		_lt_down = true
+		edge = true
+	elif pull < 0.3:
+		_lt_down = false
+	return edge or Input.is_action_just_pressed(&"throw")
+
+
 ## The right stick turns the view. Only the controller in use is read, a small dead centre is
 ## ignored, and nothing is carried over: when the stick is back in the middle the view stops.
 func _joy_look(delta: float) -> void:
@@ -1734,13 +1748,11 @@ func _joy_look(delta: float) -> void:
 	var jname := Input.get_joy_name(jid).to_lower()
 	var unmapped_ds := not Input.is_joy_known(jid) and ("dual" in jname or "sony" in jname or "wireless controller" in jname or "ps4" in jname or "ps5" in jname)
 	# R2 / RT: auto-explore, once per pull
-	var rt_axis := JOY_AXIS_TRIGGER_LEFT if unmapped_ds else JOY_AXIS_TRIGGER_RIGHT
-	var rt_val := Input.get_joy_axis(jid, rt_axis)
-	var rt_pressed := rt_val > 0.55 if not unmapped_ds else (rt_val > 0.35 and rt_val < 0.995)
-	if rt_pressed and not _rt_down:
+	var rt := Options.trigger(jid, false)
+	if rt > 0.55 and not _rt_down:
 		_rt_down = true
 		toggle_explore()
-	elif not rt_pressed:
+	elif rt < 0.3:
 		_rt_down = false
 	var rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
 	var ry := Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT if unmapped_ds else JOY_AXIS_RIGHT_Y)

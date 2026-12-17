@@ -44,6 +44,7 @@ var _canvas: Control
 var _view: SubViewportContainer
 var _diorama: TitleDiorama
 var _panel: Control
+var _panel_repeat := PadNav.Repeat.new()
 var _panel_id := &""
 var _story: Intro              ## the opening story, while it plays over this
 var _page_story := false       ## the web page is still telling it
@@ -153,6 +154,10 @@ func _process(delta: float) -> void:
 			_diorama.process_mode = Node.PROCESS_MODE_INHERIT
 	if held():
 		return
+	if _panel and not _leaving:
+		var d := _panel_repeat.tick(delta)
+		if d != Vector2.ZERO:
+			_panel_step(d)
 	_t += delta
 	_shown = move_toward(_shown, _progress, delta * 0.8)
 	_view.modulate.a = move_toward(_view.modulate.a, 1.0, delta * 2.0)
@@ -174,6 +179,10 @@ func _input(event: InputEvent) -> void:
 		if _panel:
 			if jb in [JOY_BUTTON_B, JOY_BUTTON_START]:
 				_close_panel()
+			elif PadNav.dir_of(event) != Vector2.ZERO:
+				_panel_step(PadNav.dir_of(event))
+			elif jb == JOY_BUTTON_A:
+				_panel_press()
 			return
 		match jb:
 			JOY_BUTTON_DPAD_UP:
@@ -189,8 +198,12 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	_hurry()
 	if _panel:
-		if key in [KEY_ESCAPE, KEY_ENTER, KEY_BACKSPACE]:
+		if key in [KEY_ESCAPE, KEY_BACKSPACE]:
 			_close_panel()
+		elif PadNav.dir_of(event) != Vector2.ZERO:
+			_panel_step(PadNav.dir_of(event))
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			_panel_press()
 		return
 	match key:
 		KEY_UP, KEY_W:
@@ -455,9 +468,32 @@ func _open_panel(id: StringName) -> void:
 	if not is_instance_valid(card):
 		return
 	card.pivot_offset = card.size * 0.5
+	var first := PadNav.controls(wrap)
+	if not first.is_empty():
+		first[0].focus_mode = Control.FOCUS_ALL
+		first[0].grab_focus()
 	var tw := card.create_tween().set_ignore_time_scale(true).set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel()
 	tw.tween_property(card, ^"scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(card, ^"modulate:a", 1.0, 0.18)
+
+
+## Up / down walks the open panel's buttons, ticks and sliders; left / right moves a slider.
+func _panel_step(d: Vector2) -> void:
+	if _panel == null:
+		return
+	var cur := get_viewport().gui_get_focus_owner()
+	if d.x != 0.0 and cur and PadNav.nudge(cur, int(d.x)):
+		return
+	PadNav.focus(PadNav.step(_panel, cur, d))
+
+
+## A / Enter presses what the highlight is on (with nothing highlighted, it closes the panel).
+func _panel_press() -> void:
+	var cur := get_viewport().gui_get_focus_owner()
+	if cur == null or not _panel.is_ancestor_of(cur):
+		_close_panel()
+		return
+	PadNav.press(cur)
 
 
 func _close_panel() -> void:
@@ -520,9 +556,7 @@ func _controller_settings(col: VBoxContainer) -> void:
 			ch.queue_free()
 		var rows: Array = Options.pad_rows(resolved == "dualshock")
 		for r: Array in rows:
-			var lbl := GameTheme.label("%s: %s" % [r[0], r[1]], &"Small", true)
-			lbl.add_theme_color_override(&"font_color", Color("e4d6b8"))
-			legend.add_child(lbl)
+			legend.add_child(KeyHint.new(String(r[0]), String(r[1])).tint(GameTheme.RUNE, true))
 
 	for pair: Array in [["auto", "Auto"], ["xbox", "Xbox"], ["dualshock", "DualShock"]]:
 		var btn := Button.new()

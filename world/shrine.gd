@@ -181,6 +181,13 @@ class ShrinePanel extends PanelContainer:
 
 	func opened() -> void:
 		refresh()
+		_focus_first.call_deferred()
+
+	## The highlight starts on the first thing to press, so a controller or the arrows can go.
+	func _focus_first() -> void:
+		var all := PadNav.controls(_box)
+		if not all.is_empty():
+			all[0].grab_focus()
 
 	func refresh() -> void:
 		for c in _box.get_children():
@@ -190,7 +197,8 @@ class ShrinePanel extends PanelContainer:
 		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_box.add_child(head)
 		if not shrine.prayed:
-			var sub := GameTheme.label("Choose one blessing (keys 1-3 or click):", &"Body18")
+			var how := ("Choose one blessing (stick or D-Pad, then %s):" % Options.btn_short(&"confirm")) if Options.using_controller() else "Choose one blessing (keys 1-3, arrows and Enter, or click):"
+			var sub := GameTheme.label(how, &"Body18")
 			sub.modulate = Color(0.86, 0.82, 0.72)
 			sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_box.add_child(sub)
@@ -214,7 +222,8 @@ class ShrinePanel extends PanelContainer:
 			ob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			ob.pressed.connect(func() -> void:
 				shrine.offer_charm(player)
-				refresh())
+				refresh()
+				_focus_first.call_deferred())
 			_box.add_child(ob)
 		if player.xp_sys and player.xp_sys.level > 1:
 			var rb := Button.new()

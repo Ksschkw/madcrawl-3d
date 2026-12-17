@@ -83,6 +83,26 @@ static func stick(jid: int, right: bool, dead := 0.3) -> Vector2:
 	return v if v.length() > dead else Vector2.ZERO
 
 
+static var _trig_lo := {}
+
+
+## How far a trigger is pulled, 0 to 1, for the controller in use. Mapped pads give 0..1; a
+## DualShock the system does not know gives raw axes (L2 on 3, R2 on 4) that rest at -1, and
+## some drivers rest them at 0: the lowest value seen is taken as "let go".
+static func trigger(jid: int, left: bool) -> float:
+	if jid < 0:
+		return 0.0
+	if unmapped_ds(jid):
+		var axis := JOY_AXIS_RIGHT_Y if left else JOY_AXIS_TRIGGER_LEFT
+		var v := Input.get_joy_axis(jid, axis)
+		var key := "%d:%d" % [jid, axis]
+		var lo := minf(float(_trig_lo.get(key, 0.0)), v)
+		lo = maxf(lo, -1.0)
+		_trig_lo[key] = lo
+		return clampf((v - lo) / maxf(1.0 - lo, 0.01), 0.0, 1.0)
+	return clampf(Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_LEFT if left else JOY_AXIS_TRIGGER_RIGHT), 0.0, 1.0)
+
+
 static func _calibrated(jid: int, axis: int) -> float:
 	var v := Input.get_joy_axis(jid, axis)
 	var key := "%d:%d" % [jid, axis]
@@ -126,14 +146,14 @@ static func btn_short(what: StringName) -> String:
 			&"attack": "Triangle", &"off_hand": "R1", &"dodge": "L1", &"explore": "R2",
 			&"kick": "Touchpad", &"jump": "Cross", &"sprint": "L3", &"lock": "R3",
 			&"wheel": "L1", &"back": "Circle", &"help": "Options", &"move": "Left Stick", &"steal": "Square",
-			&"confirm": "Cross",
+			&"confirm": "Cross", &"top": "Triangle", &"west": "Square", &"tabs": "L1 / R1",
 		}.get(what, String(what))
 	return {
 		&"use": "X", &"use_cap": "X", &"examine": "L3", &"throw": "LT",
 		&"attack": "Y", &"off_hand": "RB", &"dodge": "LB", &"explore": "RT",
 		&"kick": "View", &"jump": "A", &"sprint": "L3", &"lock": "R3",
 		&"wheel": "LB", &"back": "B", &"help": "Menu", &"move": "Left Stick", &"steal": "X",
-		&"confirm": "A",
+		&"confirm": "A", &"top": "Y", &"west": "X", &"tabs": "LB / RB",
 	}.get(what, String(what))
 
 
@@ -226,8 +246,9 @@ static func apply_controller() -> void:
 		&"move_back": [JOY_AXIS_LEFT_Y, 1.0],
 		&"move_left": [JOY_AXIS_LEFT_X, -1.0],
 		&"move_right": [JOY_AXIS_LEFT_X, 1.0],
-		&"throw": [JOY_AXIS_TRIGGER_LEFT, 1.0],
 	}
+	# L2 / LT (throw) and R2 / RT (explore) are read by the player through Options.trigger, so a
+	# pad whose triggers rest at -1 or sit on other axes still works
 	# L1 / LB is read by the player itself: a tap rolls, a hold opens the item wheel
 	var btns := {
 		&"jump": JOY_BUTTON_A,

@@ -515,6 +515,7 @@ func _process(delta: float) -> void:
 			else:
 				_apply_sphere_rotation(Vector2(0.14 * real, 0.0))
 
+	_pad_frame(real)
 	_update_star_visuals()
 	_update_motes()
 	if _burst_t > 0.0:
@@ -726,11 +727,71 @@ func handle_key(event: InputEventKey) -> bool:
 	return true
 
 
+var _pad_draft := -1
+var _pad_repeat := PadNav.Repeat.new()
+
+
+func _drafts_up() -> bool:
+	return _draft_box != null and _draft_box.visible and not _view_owned and not _draft_ids.is_empty()
+
+
+## Moves the controller's highlight along the offered memories.
+func _pad_draft_step(by: int) -> void:
+	if not _drafts_up():
+		return
+	if _pad_draft >= 0:
+		_on_draft_hover(_pad_draft, false)
+	if _pad_draft < 0:
+		_pad_draft = 0 if by > 0 else _draft_ids.size() - 1
+	else:
+		_pad_draft = posmod(_pad_draft + by, _draft_ids.size())
+	_on_draft_hover(_pad_draft, true)
+	Options.ui_tick(-10.0, 1.4)
+
+
+## Called each frame by _process: the left stick walks the memories on offer, the right stick
+## turns the sphere.
+func _pad_frame(real: float) -> void:
+	var jid := Options.active_pad()
+	if jid < 0:
+		return
+	var d := _pad_repeat.tick(real)
+	if d.x != 0.0 and _drafts_up():
+		_pad_draft_step(int(d.x))
+	var rs := Options.stick(jid, true, 0.3)
+	if rs != Vector2.ZERO and not _dragging:
+		_apply_sphere_rotation(rs * real * 2.2)
+		_rot_vel = Vector2.ZERO
+
+
 func raw_input(event: InputEvent) -> bool:
 	if event is InputEventJoypadButton and event.pressed:
-		if (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
-			wants_close.emit()
-			return true
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				wants_close.emit()
+				return true
+			JOY_BUTTON_Y:
+				_on_toggle_view()
+				return true
+			JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER:
+				if _drafts_up():
+					_pad_draft_step(-1)
+					return true
+			JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER:
+				if _drafts_up():
+					_pad_draft_step(1)
+					return true
+			JOY_BUTTON_A:
+				if _drafts_up():
+					if _pad_draft < 0:
+						_pad_draft_step(1)
+					else:
+						_choose_draft(_pad_draft)
+						_pad_draft = -1
+					return true
+				if _done_btn and _done_btn.visible:
+					wants_close.emit()
+					return true
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc := (event as InputEventKey).physical_keycode
 		if kc in [KEY_K, KEY_ESCAPE]:
@@ -739,7 +800,23 @@ func raw_input(event: InputEvent) -> bool:
 		if kc == KEY_TAB:
 			_on_toggle_view()
 			return true
+		if _drafts_up():
+			if kc in [KEY_LEFT, KEY_A, KEY_UP, KEY_W]:
+				_pad_draft_step(-1)
+				return true
+			if kc in [KEY_RIGHT, KEY_D, KEY_DOWN, KEY_S]:
+				_pad_draft_step(1)
+				return true
+			if kc in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] and _pad_draft >= 0:
+				_choose_draft(_pad_draft)
+				_pad_draft = -1
+				return true
 	return false
+
+
+## Tells the spell circle this screen does its own controller and arrow-key moving.
+func own_pad() -> bool:
+	return true
 
 
 # --- Actions & Refresh --------------------------------------------------------------------
@@ -889,7 +966,8 @@ func _refresh() -> void:
 
 	_toggle_btn.visible = has_pts
 	if has_pts:
-		_toggle_btn.text = "← Back to 3 Choices [Tab]" if _view_owned else "Owned Memories (%d) [Tab]" % owned_count
+		var tk := ("[%s]" % Options.btn_short(&"top")) if Options.using_controller() else "[Tab]"
+		_toggle_btn.text = ("← Back to 3 Choices %s" % tk) if _view_owned else ("Owned Memories (%d) %s" % [owned_count, tk])
 
 	_draft_box.visible = draft_active
 	_owned_scroll.visible = not draft_active
@@ -925,7 +1003,14 @@ func _refresh() -> void:
 			var sb: StyleBoxFlat = row.sb
 			sb.bg_color = Color(col, 0.08)
 			sb.border_color = Color(col, 0.55)
-		_hint_lbl.text = "Click a choice (or press 1–3) to awaken"
+		if Options.using_controller():
+			_hint_lbl.text = "Left / right to pick a memory  •  %s to awaken  •  %s owned memories" % [Options.btn_short(&"confirm"), Options.btn_short(&"top")]
+		else:
+			_hint_lbl.text = "Click a choice, or arrows then Enter, or press 1–3 to awaken"
+		if _pad_draft >= _draft_ids.size():
+			_pad_draft = -1
+		if _pad_draft >= 0:
+			_on_draft_hover(_pad_draft, true)
 	else:
 		_rebuild_owned_list()
 		_hint_lbl.text = Options.adapt_text("Your awakened memories  •  K / Esc to close")

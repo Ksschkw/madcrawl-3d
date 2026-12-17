@@ -15,6 +15,7 @@ var world: Node
 var hud: Node
 var _info := ""
 var _hover := -1
+var _pad_repeat := PadNav.Repeat.new()
 var _lift := PackedFloat32Array()
 var _sure := -1            ## a wedge asking to be clicked again before it throws the run away
 var _help := false
@@ -55,6 +56,11 @@ func opened() -> void:
 		var p: Player = world.player
 		var lvl := int(p.xp_sys.level) if p.xp_sys else 1
 		_info = "Floor %d  ·  %d / %d health\n%d gold  ·  memory %d" % [int(world.depth), ceili(p.hp), ceili(p.max_hp), int(p.gold), lvl]
+
+
+## Steers its own highlight with the sticks: the circle's shared walking is not wanted here.
+func own_pad() -> void:
+	pass
 
 
 func raw_input(event: InputEvent) -> bool:
@@ -177,13 +183,16 @@ func _process(delta: float) -> void:
 		if not pads.is_empty():
 			if _hover < 0 and Options.using_controller():
 				_hover = 0
-			var jid := Options.active_pad()
-			var ls := Options.stick(jid, false, 0.5)
-			var rs := Options.stick(jid, true, 0.5)
-			if rs.length() > ls.length():
-				ls = rs     # either stick points at a wedge
-			if ls != Vector2.ZERO:
-				var now := wedge_at(MID + ls.normalized() * ((INNER + OUTER) * 0.5))
+			# left stick steps on or back one wedge per push (back to the middle for the next), the
+			# right stick points straight at a wedge
+			var by := PadNav.list_step(_pad_repeat.tick(real))
+			if by != 0:
+				_hover = posmod((_hover if _hover >= 0 else 0) + by, _items.size())
+				_sure = -1
+				Options.ui_tick(-12.0, 1.5)
+			var rs := Options.stick(Options.active_pad(), true, 0.6)
+			if rs != Vector2.ZERO:
+				var now := wedge_at(MID + rs.normalized() * ((INNER + OUTER) * 0.5))
 				if now >= 0 and now != _hover:
 					_hover = now
 					_sure = -1
@@ -228,9 +237,9 @@ func _draw() -> void:
 		draw_texture_rect(GameTheme.icon(it.icon), Rect2(at - Vector2(s * 0.5, s * 0.82), Vector2(s, s)), false, Color("fff1d6"))
 		_centred(GameTheme.TITLE, "SURE?" if asking else String(it.title).to_upper(), at + Vector2(0, 40), 34, Color("fff1d6"))
 		if it.key != "" and not Options.using_controller():
-			_centred(GameTheme.body(800), "[%s]" % it.key, at + Vector2(0, 64), 18, Color("e8c878", 0.8))
+			_centred(GameTheme.body(800), "[%s]" % it.key, at + Vector2(0, 66), 22, Color("ffd98a"))
 		elif Options.using_controller() and i == _hover:
-			_centred(GameTheme.body(800), "[%s]" % Options.btn_short(&"confirm"), at + Vector2(0, 64), 18, Color("e8c878", 0.8))
+			_centred(GameTheme.body(800), "[%s]" % Options.btn_short(&"confirm"), at + Vector2(0, 66), 22, Color("ffd98a"))
 
 	draw_circle(MID, INNER - 16.0, Color("17121d"), true, -1.0, true)
 	draw_arc(MID, INNER - 16.0, 0, TAU, 96, MapArt.BRASS, 3.0, true)
@@ -239,10 +248,13 @@ func _draw() -> void:
 	_centred(GameTheme.TITLE, "PAUSED" if _hover < 0 else String(_items[_hover].title).to_upper(), MID + Vector2(0, -44), 56, GameTheme.TORCH)
 	var words := _info
 	if _hover >= 0:
-		words = "Click again to do it." if _sure == _hover else String(_items[_hover].note)
-	var font := GameTheme.body(700)
-	draw_multiline_string(font, MID + Vector2(-140, 6), words, HORIZONTAL_ALIGNMENT_CENTER, 280.0, 22, -1,
-		Color("ff8a70") if _sure >= 0 else Color("e8dcc0"))
+		words = (("Press %s again to do it." % Options.btn_short(&"confirm")) if Options.using_controller() else "Click again to do it.") if _sure == _hover else String(_items[_hover].note)
+	var font := GameTheme.body(800)
+	draw_multiline_string_outline(font, MID + Vector2(-150, 8), words, HORIZONTAL_ALIGNMENT_CENTER, 300.0, 24, -1, 6, Color(0.03, 0.01, 0.04, 0.95))
+	draw_multiline_string(font, MID + Vector2(-150, 8), words, HORIZONTAL_ALIGNMENT_CENTER, 300.0, 24, -1,
+		Color("ff9a80") if _sure >= 0 else Color("fff4dc"))
+	if Options.using_controller():
+		_centred(GameTheme.body(800), "Stick: next / back   [%s] choose" % Options.btn_short(&"confirm"), MID + Vector2(0, 130), 20, Color("ffd98a"))
 
 
 func _draw_back() -> void:
@@ -250,7 +262,7 @@ func _draw_back() -> void:
 	draw_circle(MID + Vector2(0, 340), 62.0, Color("241a2c"), true, -1.0, true)
 	draw_arc(MID + Vector2(0, 340), 62.0, 0, TAU, 64, MapArt.BRASS, 3.0, true)
 	_centred(GameTheme.TITLE, "BACK", MID + Vector2(0, 345), 34, Color("fff1d6"))
-	_centred(GameTheme.body(800), "[%s]" % Options.btn_short(&"back") if Options.using_controller() else "[Esc]", MID + Vector2(0, 370), 17, Color("e8c878", 0.8))
+	_centred(GameTheme.body(800), "[%s]" % Options.btn_short(&"back") if Options.using_controller() else "[Esc]", MID + Vector2(0, 372), 21, Color("ffd98a"))
 
 
 func _centred(font: Font, text: String, at: Vector2, size_px: int, col: Color) -> void:
@@ -274,7 +286,7 @@ func _build_help() -> void:
 	_help_box.add_child(grid)
 	if hud:
 		for row: Array in hud.CONTROLS:
-			grid.add_child(KeyHint.new(row[0], row[1]))
+			grid.add_child(KeyHint.new(row[0], row[1]).tint(GameTheme.RUNE, true))
 
 
 func _show_help(yes: bool) -> void:

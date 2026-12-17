@@ -818,9 +818,8 @@ func _refresh_pad_help() -> void:
 		ch.queue_free()
 	var rows: Array = Options.pad_rows(style == "dualshock")
 	for r: Array in rows:
-		var l := GameTheme.label("%s:  %s" % [r[0], r[1]], &"Small", true)
-		l.add_theme_color_override(&"font_color", Color("e4d6b8"))
-		_pad_list.add_child(l)
+		# the card is paper: dark ink reads, the old pale words did not
+		_pad_list.add_child(KeyHint.new(String(r[0]), String(r[1])).tint(GameTheme.INK))
 
 
 func _show_controls(full: bool) -> void:

@@ -24,6 +24,7 @@ var _paused_tree := false
 var _px := Vector2i(1280, 800)
 var _circular := false
 var _view: SubViewport
+var _pad_repeat := PadNav.Repeat.new()
 var _quad: MeshInstance3D
 var _mat: ShaderMaterial
 var _rings: Array[MeshInstance3D] = []
@@ -321,6 +322,7 @@ func _process(delta: float) -> void:
 	_rings[0].rotate_z(deg_to_rad(6.0) * real)
 	_rings[1].rotate_z(deg_to_rad(-10.0) * real)
 	_rings[2].rotate_z(deg_to_rad(6.0) * real)
+	_pad_stick(real)
 	var mm := _motes.multimesh
 	for i in mm.instance_count:
 		var k := float(i) * 2.399
@@ -349,12 +351,54 @@ func screen_of(content_px: Vector2) -> Vector2:
 	return get_viewport().get_camera_3d().unproject_position(to_global(local))
 
 
+## A menu made of ordinary controls (not one that steers itself, like the wheel or the pause
+## dial): the left stick walks the highlight round it.
+func _pad_stick(real: float) -> void:
+	if not is_open or content == null or content.has_method(&"own_pad"):
+		return
+	var d := _pad_repeat.tick(real)
+	if d != Vector2.ZERO:
+		_pad_step(d)
+
+
+func _pad_step(d: Vector2) -> void:
+	var cur := _view.gui_get_focus_owner()
+	if d.x != 0.0 and cur and PadNav.nudge(cur, int(d.x)):
+		return
+	PadNav.focus(PadNav.step(_pad_root(), cur, d))
+
+
+## Where the highlight may go: the whole menu, or only a pop-up the menu has open.
+func _pad_root() -> Node:
+	if content.has_method(&"pad_root"):
+		var r: Variant = content.call(&"pad_root")
+		if r is Node:
+			return r
+	return content
+
+
 func _input(event: InputEvent) -> void:
 	if not is_open:
 		return
 	if content.has_method(&"raw_input") and content.call(&"raw_input", event):
 		get_viewport().set_input_as_handled()
 		return
+	if not content.has_method(&"own_pad"):
+		# D-pad / arrows walk the highlight, A / Enter presses what it is on
+		var d := PadNav.dir_of(event)
+		if d != Vector2.ZERO:
+			if not (event is InputEventKey and content.has_method(&"handle_key") and content.call(&"handle_key", event)):
+				_pad_step(d)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventJoypadButton and PadNav.is_accept(event):
+			var cur := _view.gui_get_focus_owner()
+			if cur == null:
+				PadNav.focus(PadNav.step(_pad_root(), null, Vector2.DOWN))
+			else:
+				PadNav.press(cur)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouse:
 		var copy := event.duplicate() as InputEventMouse
 		copy.position = _to_content((event as InputEventMouse).position)

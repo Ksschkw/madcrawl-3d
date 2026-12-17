@@ -33,6 +33,10 @@ var _shards: Label
 var _labels := {}                  ## station -> Label3D
 var _plates: Array[Label3D] = []   ## names on the plinths, hidden up close (the page has them)
 var _t := 0.0
+var _medals: Array = []            ## [Medal, station] along the bottom
+var _pad_was := false
+var _pick := -1                    ## medal lit by the keys or a controller (-1: none, the mouse leads)
+var _pad_repeat := PadNav.Repeat.new()
 
 
 func _ready() -> void:
@@ -319,6 +323,14 @@ func _build_stairs() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if not _descending:
+		var sd := _pad_repeat.tick(delta)
+		if sd != Vector2.ZERO:
+			_nav(sd)
+	var pad_now := Options.using_controller()
+	if pad_now != _pad_was:
+		_pad_was = pad_now
+		_relabel_medals()
 	if _fire:
 		_fire.light_energy = 2.4 + sin(_t * 9.0) * 0.18 + sin(_t * 23.0) * 0.1
 	if _beam_outer and _beam_core:
@@ -437,28 +449,130 @@ func _descend() -> void:
 		Transition.run(get_tree(), get_tree().change_scene_to_file.bind("res://game/main.tscn"), "FLOOR 1")
 
 
+func _input(event: InputEvent) -> void:
+	Options.note_input(event)
+	if event is InputEventMouseMotion and _pick >= 0 and _station == &"":
+		_light(-1)       # the mouse leads again
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if _descending:
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var over := _station_under_mouse()
 		if over != &"":
 			_go(over)
 		return
+	var d := PadNav.dir_of(event)
+	if event is InputEventKey and event.pressed and not event.echo:
+		match (event as InputEventKey).physical_keycode:
+			KEY_A: d = Vector2.LEFT
+			KEY_D: d = Vector2.RIGHT
+			KEY_W: d = Vector2.UP
+			KEY_S: d = Vector2.DOWN
+	if d != Vector2.ZERO and not (event is InputEventKey and event.echo):
+		_nav(d)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventJoypadButton and event.pressed:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_A:
+				_accept()
+			JOY_BUTTON_B:
+				if _station != &"":
+					_home()
+			JOY_BUTTON_LEFT_SHOULDER:
+				_cycle(-1)
+			JOY_BUTTON_RIGHT_SHOULDER:
+				_cycle(1)
+		get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	match event.keycode:
-		KEY_1:
+	match (event as InputEventKey).physical_keycode:
+		KEY_1, KEY_KP_1:
 			_go(&"grudges")
-		KEY_3:
+		KEY_2, KEY_KP_2:
+			_go(&"trader")
+		KEY_3, KEY_KP_3:
 			_go(&"journal")
 		KEY_ENTER, KEY_KP_ENTER:
-			_descend()
+			_accept()
+		KEY_SPACE, KEY_E:
+			if _station != &"" or _pick >= 0:
+				_accept()
 		KEY_ESCAPE, KEY_BACKSPACE:
 			if _station != &"":
 				_home()
-		KEY_LEFT, KEY_A:
-			_cycle(-1)
-		KEY_RIGHT, KEY_D:
-			_cycle(1)
+
+
+## Arrows, WASD, the D-pad or the stick. By the fire: walk the medals along the bottom. On a page:
+## left / right turn to the next grudge, otherwise walk the page's buttons.
+func _nav(d: Vector2) -> void:
+	if _station == &"":
+		if _medals.is_empty():
+			return
+		var by := PadNav.list_step(d)
+		_light(posmod((_pick if _pick >= 0 else (_medals.size() - 1 if by < 0 else -1)) + by, _medals.size()))
+		return
+	if d.x != 0.0 and _station == &"grudges" and _slots.size() > 1:
+		_cycle(int(d.x))
+		return
+	if _sheet == null:
+		return
+	_pick = maxi(_pick, 0)
+	var cur := get_viewport().gui_get_focus_owner()
+	PadNav.focus(PadNav.step(_sheet, cur if cur and _sheet.is_ancestor_of(cur) else null, d))
+
+
+## Enter, Space, E or A: by the fire, go where the lit medal says (with none lit, go down, as
+## Enter always did); on a page, press the button the highlight is on.
+func _accept() -> void:
+	if _station == &"":
+		if _pick >= 0 and _pick < _medals.size():
+			_go(_medals[_pick][1])
+		else:
+			_descend()
+		return
+	var cur := get_viewport().gui_get_focus_owner()
+	if cur and _sheet and _sheet.is_ancestor_of(cur):
+		PadNav.press(cur)
+	else:
+		_focus_page()
+
+
+func _focus_page() -> void:
+	if _sheet == null or not is_instance_valid(_sheet):
+		return
+	var all := PadNav.controls(_sheet)
+	if not all.is_empty():
+		var first: Control = all[0]
+		first.focus_mode = Control.FOCUS_ALL
+		first.grab_focus()
+
+
+## Lights medal `i` for the keys or a controller (-1 lights none).
+func _light(i: int) -> void:
+	if i == _pick:
+		return
+	if _pick >= 0 and _pick < _medals.size():
+		(_medals[_pick][0])._hover(false)
+	_pick = i
+	if _pick >= 0:
+		(_medals[_pick][0])._hover(true)
+	_relabel_medals()
+
+
+## With a controller the medals have no number keys: the lit one shows the button that takes you.
+func _relabel_medals() -> void:
+	var pad := Options.using_controller()
+	var keys := ["1", "2", "3", "Enter"]
+	for i in _medals.size():
+		var m: Control = _medals[i][0]
+		if pad:
+			m.set(&"key", Options.btn_short(&"confirm") if i == _pick else "")
+		else:
+			m.set(&"key", keys[i] if i < keys.size() else "")
 
 
 # --- the pages -------------------------------------------------------------------------------
@@ -514,6 +628,8 @@ func _build_ui() -> void:
 		var station: StringName = spec[4]
 		m.pressed.connect(func() -> void: _go(station))
 		bar.add_child(m)
+		_medals.append([m, station])
+	_relabel_medals()
 
 
 func _refresh_shards() -> void:
@@ -556,6 +672,8 @@ func _lay_page() -> void:
 	var back := _button(Options.adapt_text("back to the fire  (Esc)"))
 	back.pressed.connect(_home)
 	col.add_child(back)
+	if _pick >= 0 or Options.using_controller():
+		_focus_page.call_deferred()
 	if fresh:
 		var rest := _sheet.position.x
 		_sheet.position.x = view.x + 40.0
@@ -588,11 +706,16 @@ func _button(text: String) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override(&"font", GameTheme.LORE)
 	b.add_theme_font_size_override(&"font_size", 21)
-	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
+	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color(INK, 0.9) if state in [&"hover", &"pressed"] else Color(INK, 0.07)
 		box.border_color = Color(INK, 0.3 if state == &"disabled" else 0.75)
 		box.set_border_width_all(2)
+		if state == &"focus":
+			# the keys or a controller are on it: a thick ring of ink, the face left as it is
+			box.bg_color = Color(INK, 0.0)
+			box.border_color = Color("b0331f")
+			box.set_border_width_all(4)
 		box.set_corner_radius_all(3)
 		box.content_margin_left = 14
 		box.content_margin_right = 14
