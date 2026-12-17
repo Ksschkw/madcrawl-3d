@@ -1226,7 +1226,7 @@ func _physics_process(delta: float) -> void:
 	_shot_cd -= delta
 	_oil_cd -= delta
 	_aura_cd -= delta
-	if state != S.DEAD and _aura_cd <= 0.0 and _def.has("aura_inflict") and not statuses.flag(&"cannot_act") and world and world.get(&"player") and world.player.alive():
+	if state != S.DEAD and _aura_cd <= 0.0 and _def.has("aura_inflict") and not statuses.flag(&"cannot_act") and world and world.has_method(&"player_alive") and world.player_alive():
 		var aura: Array = _def.aura_inflict
 		if _flat_dist(world.player.global_position) <= float(aura[2]):
 			_aura_cd = 0.85

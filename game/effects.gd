@@ -338,8 +338,18 @@ static func _move(t: Node3D, to: Vector3) -> void:
 		(t as Creature).forget_path()
 
 
+## Drops lights that have gone out. A loop, not filter(): filter() on a typed array that holds a
+## freed light hands back an untyped one, which this typed var will not take.
+static func _prune_lights() -> void:
+	var keep: Array[OmniLight3D] = []
+	for o: Variant in _live:
+		if is_instance_valid(o) and not (o as Node).is_queued_for_deletion():
+			keep.append(o)
+	_live = keep
+
+
 static func lights_free() -> bool:
-	_live = _live.filter(func(o: OmniLight3D) -> bool: return is_instance_valid(o) and not o.is_queued_for_deletion())
+	_prune_lights()
 	return _live.size() < MAX_LIGHTS
 
 
@@ -349,7 +359,7 @@ static func _v_light(e: Dictionary, ctx: EffectCtx) -> bool:
 	if ctx.world == null:
 		return false
 	var secs := float(e.get("secs", 4.0))
-	_live = _live.filter(func(o: OmniLight3D) -> bool: return is_instance_valid(o) and not o.is_queued_for_deletion())
+	_prune_lights()
 	if _live.size() >= MAX_LIGHTS:
 		if secs < 2.0:
 			return true

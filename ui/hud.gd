@@ -501,6 +501,7 @@ func setup(w: Node) -> void:
 	gsh.code = "shader_type canvas_item;\nuniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;\nuniform float amount : hint_range(0.0, 1.0) = 0.0;\nvoid fragment() {\n\tvec4 c = texture(screen_tex, SCREEN_UV);\n\tfloat l = dot(c.rgb, vec3(0.299, 0.587, 0.114));\n\tCOLOR = vec4(mix(c.rgb, vec3(l * 0.82), amount), 1.0);\n}"
 	_grey_mat = ShaderMaterial.new()
 	_grey_mat.shader = gsh
+	_grey_mat.set_shader_parameter(&"amount", 0.0)
 	_grey_fx.material = _grey_mat
 	add_child(_grey_fx)
 
@@ -1049,13 +1050,25 @@ func set_tutorial_slow(on: bool) -> void:
 	if on:
 		_grey_fx.visible = true
 		_grey_tw = create_tween().set_ignore_time_scale(true)
-		_grey_tw.tween_property(_grey_mat, ^"shader_parameter/amount", 0.78, 0.25).set_trans(Tween.TRANS_SINE)
+		_grey_tw.tween_method(_set_grey, _grey_amount(), 0.78, 0.25).set_trans(Tween.TRANS_SINE)
 		Clock.want(&"tell_tutorial", 0.08, 0.25)
 	else:
 		_grey_tw = create_tween().set_ignore_time_scale(true)
-		_grey_tw.tween_property(_grey_mat, ^"shader_parameter/amount", 0.0, 0.22).set_trans(Tween.TRANS_SINE)
+		_grey_tw.tween_method(_set_grey, _grey_amount(), 0.0, 0.22).set_trans(Tween.TRANS_SINE)
 		_grey_tw.tween_callback(func() -> void: _grey_fx.visible = false)
 		Clock.clear(&"tell_tutorial", 0.22)
+
+
+## The grey is a shader uniform: set it by call, because a shader built in code may not list its
+## uniforms as properties yet, and a tween of "shader_parameter/amount" then fails.
+func _set_grey(v: float) -> void:
+	if _grey_mat:
+		_grey_mat.set_shader_parameter(&"amount", v)
+
+
+func _grey_amount() -> float:
+	var v: Variant = _grey_mat.get_shader_parameter(&"amount") if _grey_mat else 0.0
+	return float(v) if v != null else 0.0
 
 
 func fade_out(seconds: float) -> void:
