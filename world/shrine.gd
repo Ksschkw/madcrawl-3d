@@ -226,7 +226,7 @@ class ShrinePanel extends PanelContainer:
 				shrine.spell.close())
 			_box.add_child(rb)
 		var close := Button.new()
-		close.text = "[E / Esc] Step back"
+		close.text = Options.adapt_text("[E / Esc] Step back")
 		close.pressed.connect(func() -> void: shrine.spell.close())
 		_box.add_child(close)
 

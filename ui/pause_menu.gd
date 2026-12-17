@@ -159,8 +159,11 @@ func _process(delta: float) -> void:
 		if not pads.is_empty():
 			if _hover < 0 and Options.using_controller():
 				_hover = 0
-			var jid := pads[0]
+			var jid := Options.active_pad()
 			var ls := Vector2(Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y))
+			var rs := Vector2(Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X), Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y))
+			if rs.length() > ls.length():
+				ls = rs     # either stick points at a wedge
 			if ls.length() > 0.45:
 				var now := wedge_at(MID + ls.normalized() * ((INNER + OUTER) * 0.5))
 				if now >= 0 and now != _hover:
@@ -206,8 +209,10 @@ func _draw() -> void:
 		var s := 68.0 + lift * 16.0
 		draw_texture_rect(GameTheme.icon(it.icon), Rect2(at - Vector2(s * 0.5, s * 0.82), Vector2(s, s)), false, Color("fff1d6"))
 		_centred(GameTheme.TITLE, "SURE?" if asking else String(it.title).to_upper(), at + Vector2(0, 40), 34, Color("fff1d6"))
-		if it.key != "":
+		if it.key != "" and not Options.using_controller():
 			_centred(GameTheme.body(800), "[%s]" % it.key, at + Vector2(0, 64), 18, Color("e8c878", 0.8))
+		elif Options.using_controller() and i == _hover:
+			_centred(GameTheme.body(800), "[%s]" % Options.btn_short(&"confirm"), at + Vector2(0, 64), 18, Color("e8c878", 0.8))
 
 	draw_circle(MID, INNER - 16.0, Color("17121d"), true, -1.0, true)
 	draw_arc(MID, INNER - 16.0, 0, TAU, 96, MapArt.BRASS, 3.0, true)
@@ -227,7 +232,7 @@ func _draw_back() -> void:
 	draw_circle(MID + Vector2(0, 340), 62.0, Color("241a2c"), true, -1.0, true)
 	draw_arc(MID + Vector2(0, 340), 62.0, 0, TAU, 64, MapArt.BRASS, 3.0, true)
 	_centred(GameTheme.TITLE, "BACK", MID + Vector2(0, 345), 34, Color("fff1d6"))
-	_centred(GameTheme.body(800), "[Esc]", MID + Vector2(0, 370), 17, Color("e8c878", 0.8))
+	_centred(GameTheme.body(800), "[%s]" % Options.btn_short(&"back") if Options.using_controller() else "[Esc]", MID + Vector2(0, 370), 17, Color("e8c878", 0.8))
 
 
 func _centred(font: Font, text: String, at: Vector2, size_px: int, col: Color) -> void:

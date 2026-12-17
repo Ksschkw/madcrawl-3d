@@ -250,7 +250,7 @@ func _build_ui() -> void:
 	_owned_scroll.add_child(_owned_box)
 
 	_done_btn = Button.new()
-	_done_btn.text = "Continue  [Esc]"
+	_done_btn.text = Options.adapt_text("Continue  [Esc]")
 	_done_btn.focus_mode = Control.FOCUS_NONE
 	_done_btn.flat = true
 	_done_btn.add_theme_color_override(&"font_color", GameTheme.TORCH)
@@ -928,7 +928,7 @@ func _refresh() -> void:
 		_hint_lbl.text = "Click a choice (or press 1–3) to awaken"
 	else:
 		_rebuild_owned_list()
-		_hint_lbl.text = "Your awakened memories  •  K / Esc to close"
+		_hint_lbl.text = Options.adapt_text("Your awakened memories  •  K / Esc to close")
 
 
 func _rebuild_owned_list() -> void:

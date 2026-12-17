@@ -18,6 +18,9 @@ var _closing := false
 var _picking := false
 var _sel := 0
 var _joy_axis_cd := 0.0
+var _hint_line: Label
+var _dealt := false        ## the medals have finished dropping in
+var _pad_was := false
 
 
 ## One per branch where it can be, three at most, and only upgrades that do something.
@@ -72,7 +75,7 @@ func _ready() -> void:
 	_title.size = Vector2(view.x, 80)
 	_root.add_child(_title)
 	_centred_line("Choose one", view.y * 0.5 - 252.0, &"Bold", GameTheme.PAPER)
-	_centred_line("[Esc] decide later  ·  [K] everything you remember", view.y * 0.5 + 290.0, &"Small", Color("b9ac92"))
+	_hint_line = _centred_line(_hint_text(), view.y * 0.5 + 290.0, &"Small", Color("b9ac92"))
 	_show_hud(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Sfx.play(&"ui_praise", -2.0, 1.1)
@@ -84,13 +87,20 @@ func _ready() -> void:
 	_deal()
 
 
-func _centred_line(text: String, y: float, style: StringName, colour: Color) -> void:
+func _hint_text() -> String:
+	if Options.using_controller():
+		return "[Left / Right] look  ·  [%s] choose  ·  [%s] decide later" % [Options.btn_short(&"confirm"), Options.btn_short(&"back")]
+	return "[Esc] decide later  ·  [K] everything you remember"
+
+
+func _centred_line(text: String, y: float, style: StringName, colour: Color) -> Label:
 	var l := GameTheme.label(text, style)
 	l.add_theme_color_override(&"font_color", colour)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.position = Vector2(0, y)
 	l.size = Vector2(get_viewport().get_visible_rect().size.x, 34)
 	_root.add_child(l)
+	return l
 
 
 func _deal() -> void:
@@ -127,20 +137,28 @@ func _deal() -> void:
 		tw.tween_property(c, ^"scale", Vector2.ONE, 0.35).set_delay(i * 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(c, ^"modulate:a", 1.0, 0.2).set_delay(i * 0.07)
 	_sel = mini(1, _choices.size() - 1) if _choices.size() > 1 else 0
-	if Options.using_controller():
-		_focus_choice(_sel)
+	_dealt = false
+	# once they have landed, the one the controller is on stands out (doing it sooner, the drop
+	# would set every medal back to the same size)
+	var settle := create_tween().set_ignore_time_scale(true)
+	settle.tween_interval(0.35 + ids.size() * 0.07)
+	settle.tween_callback(func() -> void:
+		_dealt = true
+		if Options.using_controller():
+			_focus_choice(_sel, true))
 
 
-func _focus_choice(idx: int) -> void:
-	if _choices.is_empty():
+func _focus_choice(idx: int, quiet := false) -> void:
+	if _choices.is_empty() or _picking or _closing:
 		return
 	_sel = posmod(idx, _choices.size())
-	Sfx.play(&"ui_pick", -8.0, 1.35)
+	if not quiet:
+		Sfx.play(&"ui_pick", -8.0, 1.35)
 	for i in _choices.size():
 		var c := _choices[i]
 		if not is_instance_valid(c):
 			continue
-		var want := 1.12 if i == _sel else 0.90
+		var want := 1.18 if i == _sel else 0.88
 		var tw := create_tween().set_ignore_time_scale(true).set_parallel()
 		tw.tween_property(c, ^"scale", Vector2.ONE * want, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(c, ^"modulate", Color.WHITE if i == _sel else Color(0.75, 0.72, 0.70, 0.85), 0.14)
@@ -150,10 +168,22 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.02)
 	_age += real
 	_joy_axis_cd = maxf(0.0, _joy_axis_cd - real)
-	if not _closing and not _picking and _age >= 0.25 and _joy_axis_cd <= 0.0 and not Input.get_connected_joypads().is_empty():
-		var lx := Input.get_joy_axis(Input.get_connected_joypads()[0], JOY_AXIS_LEFT_X)
-		if absf(lx) > 0.55:
-			_joy_axis_cd = 0.22
+	var pad := Options.using_controller()
+	if pad != _pad_was:
+		_pad_was = pad
+		if _hint_line:
+			_hint_line.text = _hint_text()
+		if pad and _dealt:
+			_focus_choice(_sel, true)
+	var jid := Options.active_pad()
+	if not _closing and not _picking and _dealt and jid >= 0:
+		var lx := Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
+		if absf(Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)) > absf(lx):
+			lx = Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+		if absf(lx) < 0.3:
+			_joy_axis_cd = 0.0        # back in the middle: the next push moves at once
+		elif absf(lx) > 0.55 and _joy_axis_cd <= 0.0:
+			_joy_axis_cd = 0.3
 			_focus_choice(_sel + (1 if lx > 0.0 else -1))
 	if not _closing and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -166,7 +196,10 @@ func _input(event: InputEvent) -> void:
 			JOY_BUTTON_B:
 				_close()
 			JOY_BUTTON_A, JOY_BUTTON_X:
-				choose(_sel, true)
+				if _dealt:
+					choose(_sel, true)
+				else:
+					_focus_choice(_sel, true)
 			JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER:
 				_focus_choice(_sel - 1)
 			JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER:
@@ -209,7 +242,7 @@ func choose(i: int, from_mouse := false) -> void:
 	Sfx.play(&"unlock", -2.0, 1.4)
 	player.kick_fov(6.0)
 	if SkillData.is_active(id):
-		player.said.emit("New ability in TAB -> Actions (press 1-4 over it to bind).")
+		player.said.emit("New ability in TAB -> Actions (press 1-4 over it to bind).")     # the log puts it in controller words
 	var tw := create_tween().set_ignore_time_scale(true).set_parallel()
 	for k in _choices.size():
 		var c := _choices[k]

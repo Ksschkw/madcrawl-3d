@@ -49,7 +49,7 @@ func _ready() -> void:
 	_words.gui_input.connect(_pointer)
 	add_child(_words)
 	_skip = Button.new()
-	_skip.text = "SKIP  [SPACE] >>"
+	_skip.text = Options.adapt_text("SKIP  [SPACE] >>")
 	_skip.focus_mode = Control.FOCUS_NONE
 	_skip.add_theme_font_override(&"font", GameTheme.TITLE)
 	_skip.add_theme_font_size_override(&"font_size", 24)

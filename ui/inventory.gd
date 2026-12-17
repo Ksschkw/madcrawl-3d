@@ -205,7 +205,7 @@ func _refresh() -> void:
 	_header.text = "PACK  %d / %d slots      STR %d      %d gold   %d keys" % [pack.used(), pack.slots, player.strength, player.gold, player.keys]
 	_header.modulate = Color(1.0, 0.55, 0.45) if pack.full() else Color.WHITE
 	if _pick_scroll != 0:
-		_header.text = "CHOOSE WHAT TO %s    click or E     Esc keeps the scroll" % ("ENCHANT" if _pick_need == &"enchant" else "IDENTIFY")
+		_header.text = Options.adapt_text("CHOOSE WHAT TO %s    click or E     Esc keeps the scroll" % ("ENCHANT" if _pick_need == &"enchant" else "IDENTIFY"))
 		_header.modulate = GameTheme.TORCH
 	for c in _grid.get_children():
 		_grid.remove_child(c)
@@ -253,7 +253,7 @@ func _read(s: ItemStack) -> void:
 	if def.cat in [&"weapon", &"armour"]:
 		held = player.pack.get_uid(player.equipped.get(def.cat, 0))
 	if _pick_scroll != 0:
-		_card.show_item(s, held, [["E", String(_pick_need)], ["Esc", "cancel"]], player.strength)
+		_card.show_item(s, held, [[Options.btn_short(&"use"), String(_pick_need)], [Options.btn_short(&"back"), "cancel"]], player.strength)
 		return
 	var keys := []
 	if player.primary_use(s) != &"":

@@ -3984,26 +3984,38 @@ func descend(in_light := false) -> void:
 		var body_node: Node3D = player._body
 		var start_y := body_node.position.y
 		var start_rot := body_node.rotation.y
+		# lifted well clear first, at least one and a half times your own height, then pulled down
+		var tall := 1.75
+		for ch in player.get_children():
+			if ch is CollisionShape3D and (ch as CollisionShape3D).shape is CapsuleShape3D:
+				tall = ((ch as CollisionShape3D).shape as CapsuleShape3D).height
+		var rise := tall * 1.75
+		const UP_T := 0.9
+		const HANG_T := 0.18
+		const DOWN_T := 0.6
 		var tw := create_tween().set_ignore_time_scale(true)
 		tw.set_parallel(true)
-		tw.tween_property(body_node, ^"position:y", start_y + 2.85, 0.68).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.95, 0.68).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(body_node, ^"position:y", start_y + rise, UP_T).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.95, UP_T).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		# the camera backs off and tips up with the body so all of it stays in view
 		tw.tween_method(func(a: float) -> void:
 			if is_instance_valid(dcam):
-				var ppos := look_target + Vector3(0, a * 2.25, 0)
-				var cpos := look_target + base_off.rotated(Vector3.UP, a * 0.45) + Vector3(0, a * 1.45, 0)
-				dcam.global_transform = Transform3D(Basis.looking_at(ppos - cpos, Vector3.UP), cpos), 0.0, 1.0, 0.68).set_trans(Tween.TRANS_SINE)
+				var ppos := look_target + Vector3(0, a * rise * 0.8, 0)
+				var cpos := look_target + (base_off * (1.0 + a * 0.45)).rotated(Vector3.UP, a * 0.45) + Vector3(0, a * rise * 0.45, 0)
+				dcam.global_transform = Transform3D(Basis.looking_at(ppos - cpos, Vector3.UP), cpos), 0.0, 1.0, UP_T).set_trans(Tween.TRANS_SINE)
 		tw.set_parallel(false)
-		tw.chain().tween_callback(func() -> void:
-			Sfx.play(&"blink", -2.0, 0.75)
-			Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth, 0.55, 0.6))
+		tw.chain().tween_interval(HANG_T)
+		tw.chain().tween_callback(func() -> void: Sfx.play(&"blink", -2.0, 0.75))
 		tw.set_parallel(true)
-		tw.tween_property(body_node, ^"position:y", start_y - 3.2, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.85 + TAU * 4.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw.tween_property(dcam, ^"fov", 38.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw.tween_property(ring, ^"scale", Vector3(0.22, 1.6, 0.22), 0.55)
-		tw.tween_property(core, ^"scale", Vector3(0.15, 1.8, 0.15), 0.55)
-		tw.tween_property(beam_mat, ^"albedo_color:a", 0.0, 0.55)
-		tw.tween_property(cmat, ^"albedo_color:a", 0.0, 0.55)
+		tw.tween_property(body_node, ^"position:y", start_y - 3.2, DOWN_T).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.85 + TAU * 4.0, DOWN_T).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(dcam, ^"fov", 38.0, DOWN_T).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(ring, ^"scale", Vector3(0.22, 1.6, 0.22), DOWN_T)
+		tw.tween_property(core, ^"scale", Vector3(0.15, 1.8, 0.15), DOWN_T)
+		tw.tween_property(beam_mat, ^"albedo_color:a", 0.0, DOWN_T)
+		tw.tween_property(cmat, ^"albedo_color:a", 0.0, DOWN_T)
+		# the screen closes once the fall is well under way, so the drop is seen
+		tw.tween_callback(func() -> void:
+			Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth, 0.45, 0.6)).set_delay(DOWN_T * 0.35)
 	else:
 		Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth)

@@ -39,6 +39,7 @@ const CONTROLS := [["WASD", "walk (Shift runs, Space jumps)"], ["Left click", "s
 const CONTROLS_SHORT := ["WASD", "Left click", "Right click", "Ctrl / C", "E", "H"]
 var _controls_rows: Array[Control] = []
 var _controls_full := false
+var _controls_pad_tag := ""
 
 
 ## The reticle: grey, red when a swing would land, gold when E can do something, Breath ring around it,
@@ -815,18 +816,7 @@ func _refresh_pad_help() -> void:
 		_pad_pic.texture = load(path)
 	for ch in _pad_list.get_children():
 		ch.queue_free()
-	var ds := style == "dualshock"
-	var rows: Array = [
-		["Left / Right Stick", "Move / Look"],
-		["Triangle" if ds else "Y", "Attack (hold heavy)"],
-		["L2 / R2" if ds else "LT / RT", "Throw / Auto-Explore"],
-		["L1 / R1" if ds else "LB / RB", "Roll / Guard & Parry"],
-		["Square / Cross" if ds else "X / A", "Use / Jump & Confirm"],
-		["Circle" if ds else "B", "Esc / Back / Pause"],
-		["L3 / R3", "Sprint (Examine) / Lock"],
-		["Touchpad" if ds else "View", "Item Wheel (L stick)"],
-		["D-Pad", "Quick slots 1–4"],
-	]
+	var rows: Array = Options.pad_rows(style == "dualshock")
 	for r: Array in rows:
 		var l := GameTheme.label("%s:  %s" % [r[0], r[1]], &"Small", true)
 		l.add_theme_color_override(&"font_color", Color("e4d6b8"))
@@ -836,8 +826,6 @@ func _refresh_pad_help() -> void:
 func _show_controls(full: bool) -> void:
 	_controls_full = full
 	_refresh_controls_rows()
-	for kh in _controls_rows:
-		kh.visible = full or bool(kh.get_meta(&"short", false))
 	var grid := _controls_rows[0].get_parent() as GridContainer if not _controls_rows.is_empty() else null
 	if grid:
 		grid.columns = 2 if full else 1
@@ -845,34 +833,29 @@ func _show_controls(full: bool) -> void:
 	_controls.offset_right = _controls.offset_left
 
 
+## The rows of the controls card: keys and mouse, or the controller in hand (its own names).
 func _refresh_controls_rows() -> void:
 	if _controls_rows.is_empty():
 		return
 	var grid := _controls_rows[0].get_parent() as GridContainer
 	if grid == null:
 		return
+	_controls_pad_tag = "%s|%s" % [Options.using_controller(), Options.pad_style_resolved()]
 	for kh in _controls_rows:
+		grid.remove_child(kh)
 		kh.queue_free()
 	_controls_rows.clear()
+	if Options.using_controller():
+		var rows := Options.pad_rows(Options.pad_style_resolved() == "dualshock")
+		for i in rows.size():
+			var kh := KeyHint.new(String(rows[i][0]), String(rows[i][1]))
+			kh.visible = _controls_full or i < 5
+			grid.add_child(kh)
+			_controls_rows.append(kh)
+		return
 	for row: Array in CONTROLS:
-		var key_txt: String = Options.adapt_text(String(row[0]))
-		if Options.using_controller():
-			match String(row[0]):
-				"WASD": key_txt = Options.btn_short(&"move")
-				"Left click": key_txt = Options.btn_short(&"attack")
-				"Right click": key_txt = Options.btn_short(&"off_hand")
-				"Ctrl / C": key_txt = Options.btn_short(&"dodge")
-				"Z / MMB": key_txt = Options.btn_short(&"lock")
-				"E": key_txt = Options.btn_short(&"use")
-				"R": key_txt = Options.btn_short(&"steal")
-				"1-4": key_txt = "D-Pad"
-				"Tab": key_txt = "%s + L" % Options.btn_short(&"wheel")
-				"X": key_txt = Options.btn_short(&"explore")
-				"F": key_txt = Options.btn_short(&"throw")
-				"H": key_txt = Options.btn_short(&"help")
-				"Esc": key_txt = Options.btn_short(&"back")
-		var kh := KeyHint.new(key_txt, row[1] if row[0] != "H" else "all controls")
-		kh.set_meta(&"short", row[0] in CONTROLS_SHORT)
+		var kh := KeyHint.new(row[0], row[1] if row[0] != "H" else "all controls")
+		kh.visible = _controls_full or row[0] in CONTROLS_SHORT
 		grid.add_child(kh)
 		_controls_rows.append(kh)
 
@@ -932,6 +915,7 @@ func _on_explore_pressed() -> void:
 
 
 func _on_said(text: String) -> void:
+	text = Options.adapt_text(text)
 	# shouted things are stamped on the screen; all things go in the log
 	if text.ends_with("!") and text == text.to_upper():
 		_shout.stamp(text, 1.0, GameTheme.TORCH)
@@ -1256,7 +1240,7 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_age_log(real)
 	_place_objective(real)
-		if _explore_btn and p.auto_explore:
+	if _explore_btn and p.auto_explore:
 		var walking := p.auto_explore.active
 		var asking := p.auto_explore.asking()
 		var exp_key := Options.btn_short(&"explore")
@@ -1271,6 +1255,8 @@ func _process(delta: float) -> void:
 			else:
 				_explore_banner.heading = "TO THE STAIRS" if p.auto_explore.going_to_stairs else "EXPLORING"
 	_refresh_pad_help()
+	if _controls != null and _controls_pad_tag != "%s|%s" % [Options.using_controller(), Options.pad_style_resolved()]:
+		_show_controls(_controls_full)
 	# a conjured menu is in the world: the flat screen gets out of its way
 	root.modulate.a = move_toward(root.modulate.a, 0.0 if SpellCircle.showing() else 1.0, real * 6.0)
 	_vig.set_shader_parameter(&"hurt", p.hurt_flash() * 2.5 + (0.25 if p.hp < p.max_hp * 0.3 else 0.0))

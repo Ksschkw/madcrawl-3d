@@ -553,7 +553,7 @@ func _lay_page() -> void:
 	var spring := Control.new()
 	spring.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spring)
-	var back := _button("back to the fire  (Esc)")
+	var back := _button(Options.adapt_text("back to the fire  (Esc)"))
 	back.pressed.connect(_home)
 	col.add_child(back)
 	if fresh:

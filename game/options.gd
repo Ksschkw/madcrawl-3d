@@ -9,14 +9,19 @@ static func sound() -> void:
 
 static var input_is_pad := false
 static var _pad_inited := false
+static var last_pad := -1      ## the controller that last did something: the one we read
 
 
 static func note_input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
 		input_is_pad = true
+		last_pad = event.device
 	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.35:
 		input_is_pad = true
+		last_pad = event.device
 	elif event is InputEventKey and event.pressed:
+		input_is_pad = false
+	elif event is InputEventMouseButton and event.pressed:
 		input_is_pad = false
 
 
@@ -28,6 +33,17 @@ static func using_controller() -> bool:
 		_pad_inited = true
 		input_is_pad = true
 	return input_is_pad
+
+
+## The controller to read sticks from: the one last used, or the first one plugged in.
+## Reading only one stops a second (or phantom, e.g. Steam's virtual) pad from steering.
+static func active_pad() -> int:
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty():
+		return -1
+	if last_pad in pads:
+		return last_pad
+	return pads[0]
 
 
 static func pad_style_resolved() -> String:
@@ -54,22 +70,51 @@ static func btn_short(what: StringName) -> String:
 		return {
 			&"use": "Square", &"use_cap": "□", &"examine": "L3", &"throw": "L2",
 			&"attack": "Triangle", &"off_hand": "R1", &"dodge": "L1", &"explore": "R2",
-			&"kick": "Q", &"jump": "Cross", &"sprint": "L3", &"lock": "R3",
-			&"wheel": "Touchpad", &"back": "Circle", &"help": "Options", &"move": "Left Stick", &"steal": "Square",
+			&"kick": "Touchpad", &"jump": "Cross", &"sprint": "L3", &"lock": "R3",
+			&"wheel": "L1", &"back": "Circle", &"help": "Options", &"move": "Left Stick", &"steal": "Square",
+			&"confirm": "Cross",
 		}.get(what, String(what))
 	return {
 		&"use": "X", &"use_cap": "X", &"examine": "L3", &"throw": "LT",
 		&"attack": "Y", &"off_hand": "RB", &"dodge": "LB", &"explore": "RT",
-		&"kick": "Q", &"jump": "A", &"sprint": "L3", &"lock": "R3",
-		&"wheel": "View", &"back": "B", &"help": "Menu", &"move": "Left Stick", &"steal": "X",
+		&"kick": "View", &"jump": "A", &"sprint": "L3", &"lock": "R3",
+		&"wheel": "LB", &"back": "B", &"help": "Menu", &"move": "Left Stick", &"steal": "X",
+		&"confirm": "A",
 	}.get(what, String(what))
+
+
+## The whole controller layout, for the legend on the title screen and the help card in the pause.
+static func pad_rows(ds: bool) -> Array:
+	return [
+		["Left / Right Stick", "Move / Look"],
+		["Triangle" if ds else "Y", "Attack (hold: heavy)"],
+		["L1 tap" if ds else "LB tap", "Roll"],
+		["L1 hold" if ds else "LB hold", "Item wheel (sticks pick, %s uses, D-Pad binds)" % ("Cross" if ds else "A")],
+		["R1" if ds else "RB", "Guard & parry (off hand)"],
+		["L2 / R2" if ds else "LT / RT", "Throw / Auto-explore"],
+		["Square" if ds else "X", "Use / pick up"],
+		["Cross" if ds else "A", "Jump / confirm"],
+		["Circle / Options" if ds else "B / Menu", "Back / pause"],
+		["Touchpad" if ds else "View", "Kick"],
+		["L3", "Sprint (standing still: examine body)"],
+		["R3", "Lock on"],
+		["D-Pad", "Quick slots 1-4"],
+	]
 
 
 static func adapt_text(text: String) -> String:
 	if not using_controller() or text == "":
 		return text
 	var s := text
+	var wheel := btn_short(&"wheel")
 	var swaps := [
+		# whole teaching lines first, so the word-by-word swaps below do not mangle them
+		["Click to grab the mouse. WASD walks, mouse looks.", "Left stick walks, right stick looks."],
+		["WASD to walk, mouse to look, Shift to run, Space to jump.", "Left stick walks, right stick looks, hold %s to run, %s jumps." % [btn_short(&"sprint"), btn_short(&"jump")]],
+		["LEFT CLICK swings. Z locks on. RIGHT CLICK blocks.", "%s swings. %s locks on. %s blocks." % [btn_short(&"attack"), btn_short(&"lock"), btn_short(&"off_hand")]],
+		["E takes them.", "%s takes them." % btn_short(&"use")],
+		["E carries barrels.", "%s carries barrels." % btn_short(&"use")],
+		["Press 1 to drink.", "Press D-Pad Up to drink."],
 		["[CTRL/C]", "[%s]" % btn_short(&"dodge")],
 		["[Ctrl/C]", "[%s]" % btn_short(&"dodge")],
 		["Ctrl / C", btn_short(&"dodge")],
@@ -80,23 +125,35 @@ static func adapt_text(text: String) -> String:
 		["Left click", btn_short(&"attack")],
 		["RIGHT CLICK", btn_short(&"off_hand").to_upper()],
 		["Right click", btn_short(&"off_hand")],
-		["[T / TAB]", "[%s / %s]" % [btn_short(&"throw"), btn_short(&"wheel")]],
-		["T or use TAB -> Throw", "%s or %s -> Throw" % [btn_short(&"throw"), btn_short(&"wheel")]],
-		["[TAB]", "[%s]" % btn_short(&"wheel")],
-		["Hold TAB", "Press %s" % btn_short(&"wheel")],
-		["Hold SHIFT", "Click %s" % btn_short(&"sprint")],
+		["[1-4 / Tab]", "[D-Pad / hold %s]" % wheel],
+		["[T / TAB]", "[%s / hold %s]" % [btn_short(&"throw"), wheel]],
+		["Press T or use TAB -> Throw", "Press %s or hold %s -> Throw" % [btn_short(&"throw"), wheel]],
+		["T or use TAB -> Throw", "%s or hold %s -> Throw" % [btn_short(&"throw"), wheel]],
+		["TAB -> Actions", "hold %s -> Actions" % wheel],
+		["press 1-4 over it to bind", "press the D-Pad over it to bind"],
+		["Press 1-4 over any to bind to hotkeys", "Press the D-Pad over any to bind it"],
+		["(or Tab)", "(or hold %s)" % wheel],
+		["[TAB]", "[hold %s]" % wheel],
+		["Hold TAB", "Hold %s" % wheel],
+		["Hold SHIFT", "Hold %s" % btn_short(&"sprint")],
 		["Shift", btn_short(&"sprint")],
 		["WASD", btn_short(&"move")],
 		["[1-4]", "[D-Pad]"],
+		["[E / Esc]", "[%s / %s]" % [btn_short(&"use"), btn_short(&"back")]],
+		["click or E", "%s" % btn_short(&"confirm")],
+		["Esc keeps the scroll", "%s keeps the scroll" % btn_short(&"back")],
+		["K / Esc to close", "%s to close" % btn_short(&"back")],
 		["[E]", "[%s]" % btn_short(&"use")],
 		["[U]", "[%s]" % btn_short(&"examine")],
 		["[F]", "[%s]" % btn_short(&"throw")],
 		["F to throw it", "%s to throw it" % btn_short(&"throw")],
+		["[Q]", "[%s]" % btn_short(&"kick")],
 		["[R]", "[%s]" % btn_short(&"steal")],
 		["[Z]", "[%s]" % btn_short(&"lock")],
 		[" Z ", " %s " % btn_short(&"lock")],
 		["[H]", "[%s]" % btn_short(&"help")],
 		["[Esc]", "[%s]" % btn_short(&"back")],
+		["(Esc)", "(%s)" % btn_short(&"back")],
 		["[X]", "[%s]" % btn_short(&"explore")],
 		["(X)", "(%s)" % btn_short(&"explore")],
 	]
@@ -117,12 +174,16 @@ static func apply_controller() -> void:
 		&"move_right": [JOY_AXIS_LEFT_X, 1.0],
 		&"throw": [JOY_AXIS_TRIGGER_LEFT, 1.0],
 	}
+	# L1 / LB is read by the player itself: a tap rolls, a hold opens the item wheel
 	var btns := {
 		&"jump": JOY_BUTTON_A,
 		&"sprint": JOY_BUTTON_LEFT_STICK,
 		&"attack": JOY_BUTTON_Y,
 		&"off_hand": JOY_BUTTON_RIGHT_SHOULDER,
 		&"use": JOY_BUTTON_X,
+	}
+	var extra_btns := {
+		&"kick": [JOY_BUTTON_BACK, JOY_BUTTON_TOUCHPAD],     # View on Xbox; Share or the touchpad on DualShock
 	}
 	for act: StringName in [&"move_forward", &"move_back", &"move_left", &"move_right", &"jump", &"sprint", &"attack", &"kick", &"off_hand", &"use", &"throw"]:
 		if not InputMap.has_action(act):
@@ -145,6 +206,13 @@ static func apply_controller() -> void:
 		var jb := InputEventJoypadButton.new()
 		jb.button_index = btns[act]
 		InputMap.action_add_event(act, jb)
+	for act: StringName in extra_btns:
+		if not InputMap.has_action(act):
+			continue
+		for b: int in extra_btns[act]:
+			var jb2 := InputEventJoypadButton.new()
+			jb2.button_index = b
+			InputMap.action_add_event(act, jb2)
 
 
 static func apply(player: Player) -> void:

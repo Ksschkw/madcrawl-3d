@@ -211,11 +211,11 @@ func _say() -> void:
 		_card_icon.texture = GameTheme.icon(OUTER[segment][2])
 		_card_icon.modulate = GameTheme.RUNE
 		_card_name.text = OUTER[segment][0]
-		_card_note.text = "nothing of that" if _entries.is_empty() else "move in to choose"
+		_card_note.text = "nothing of that" if _entries.is_empty() else ("right stick to choose" if Options.using_controller() else "move in to choose")
 	elif e.is_empty():
 		_card_icon.texture = null
 		_card_name.text = ""
-		_card_note.text = "move the mouse, then let go"
+		_card_note.text = "left stick: kind  ·  right stick: thing" if Options.using_controller() else "move the mouse, then let go"
 	else:
 		_card_icon.texture = GameTheme.icon(e.icon)
 		_card_icon.modulate = e.color
@@ -224,7 +224,7 @@ func _say() -> void:
 		if e.has("id") and StringName(e.id) != &"":
 			var on := player.quick.find(StringName(e.id))
 			if Options.using_controller():
-				_card_note.text = "%s\n%s" % [e.note, ("On D-Pad %d · [%s] Use" % [on + 1, Options.btn_short(&"jump")]) if on >= 0 else ("[%s] Use · [D-Pad] Bind" % Options.btn_short(&"jump"))]
+				_card_note.text = "%s\n%s" % [e.note, ("On D-Pad %s · [%s] Use" % [["Up", "Right", "Down", "Left"][on], Options.btn_short(&"confirm")]) if on >= 0 else ("[%s] Use · [D-Pad] put it on a slot" % Options.btn_short(&"confirm"))]
 			else:
 				_card_note.text = "%s\n%s" % [e.note, "On key %d. Press 1-4 to move it." % (on + 1) if on >= 0 else "Press 1-4 to put it on a key."]
 
@@ -263,32 +263,31 @@ func raw_input(event: InputEvent) -> bool:
 			MOUSE_BUTTON_RIGHT:
 				wants_close.emit()
 		return true
-	if event is InputEventJoypadButton and event.pressed:
-		match (event as InputEventJoypadButton).button_index:
+	if event is InputEventJoypadButton:
+		var jb := (event as InputEventJoypadButton).button_index
+		if not event.pressed:
+			# opened by holding L1 / LB: letting go over a thing uses it, as letting go of Tab does
+			if jb == JOY_BUTTON_LEFT_SHOULDER and Time.get_ticks_msec() - _opened_ms >= 120 and item >= 0:
+				release()
+			return true
+		match jb:
 			JOY_BUTTON_A:
 				release()
-				return true
-			JOY_BUTTON_B, JOY_BUTTON_BACK, JOY_BUTTON_TOUCHPAD, JOY_BUTTON_START:
+			JOY_BUTTON_B, JOY_BUTTON_START, JOY_BUTTON_LEFT_SHOULDER:
 				wants_close.emit()
-				return true
-			JOY_BUTTON_DPAD_UP, JOY_BUTTON_LEFT_SHOULDER:
-				var next_s := posmod((segment if segment >= 0 else 0) - 1, OUTER.size())
-				point(Vector2.from_angle(angle_of(next_s, OUTER.size())) * (R_OUT - 32.0))
-				return true
-			JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_RIGHT_SHOULDER:
+			JOY_BUTTON_RIGHT_SHOULDER:
 				var next_s := posmod((segment if segment >= 0 else -1) + 1, OUTER.size())
 				point(Vector2.from_angle(angle_of(next_s, OUTER.size())) * (R_OUT - 32.0))
-				return true
-			JOY_BUTTON_DPAD_LEFT:
-				if not _entries.is_empty():
-					var next_i := posmod((item if item >= 0 else 0) - 1, _entries.size())
-					point(Vector2.from_angle(angle_of(next_i, _entries.size())) * R_ITEM)
-				return true
-			JOY_BUTTON_DPAD_RIGHT:
-				if not _entries.is_empty():
-					var next_i := posmod((item if item >= 0 else -1) + 1, _entries.size())
-					point(Vector2.from_angle(angle_of(next_i, _entries.size())) * R_ITEM)
-				return true
+			JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT:
+				# the D-Pad is the quick slots in play, so here it puts the thing on that slot
+				var slot := [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT].find(jb)
+				var cur := chosen()
+				if cur.has("id") and StringName(cur.id) != &"":
+					player.bind_quick(slot, StringName(cur.id))
+					Sfx.play(&"ui_pick", -4.0, 1.35)
+					_say()
+					queue_redraw()
+		return true
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		if k.physical_keycode == KEY_TAB:
@@ -319,12 +318,19 @@ func raw_input(event: InputEvent) -> bool:
 
 func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
-	if not Input.get_connected_joypads().is_empty():
-		var pads := Input.get_connected_joypads()
-		var jid := pads[0]
+	var jid := Options.active_pad()
+	if jid >= 0:
+		# left stick picks the kind on the outer ring, right stick the thing on the inner ring
 		var ls := Vector2(Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y))
-		if ls.length() > 0.28:
-			point(pointer + ls * 920.0 * real)
+		var rs := Vector2(Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X), Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y))
+		if ls.length() > 0.5:
+			var want_s := _sector(ls, OUTER.size())
+			if want_s != segment:
+				point(Vector2.from_angle(angle_of(want_s, OUTER.size())) * (R_OUT - 32.0))
+		elif rs.length() > 0.5 and not _entries.is_empty():
+			var want_i := _sector(rs, _entries.size())
+			if want_i != item:
+				point(Vector2.from_angle(angle_of(want_i, _entries.size())) * R_ITEM)
 	var moving := false
 	for i in OUTER.size():
 		var want := 1.0 if i == segment else 0.0

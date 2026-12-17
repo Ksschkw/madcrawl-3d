@@ -443,7 +443,7 @@ func _open_panel(id: StringName) -> void:
 		&"controller":
 			_controller_settings(col)
 	var back := Button.new()
-	back.text = "Back   [Esc]"
+	back.text = Options.adapt_text("Back   [Esc]")
 	back.focus_mode = Control.FOCUS_NONE
 	back.add_theme_font_override(&"font", GameTheme.body(800))
 	back.pressed.connect(_close_panel)
@@ -518,17 +518,7 @@ func _controller_settings(col: VBoxContainer) -> void:
 			b.modulate = GameTheme.TORCH if k == pref else Color(0.85, 0.82, 0.76)
 		for ch in legend.get_children():
 			ch.queue_free()
-		var ds := resolved == "dualshock"
-		var rows: Array = [
-			["Triangle" if ds else "Y", "Attack (hold heavy)"],
-			["L2 / R2" if ds else "LT / RT", "Throw / Auto-Explore"],
-			["L1 / R1" if ds else "LB / RB", "Roll / Guard & Parry"],
-			["Cross / Square" if ds else "A / X", "Jump / Use"],
-			["Circle" if ds else "B", "Esc / Back / Pause"],
-			["L3 / R3", "Sprint (Examine) / Lock-on"],
-			["D-Pad", "Quick slots 1–4"],
-			["Touchpad" if ds else "View", "Item Wheel (L stick)"],
-		]
+		var rows: Array = Options.pad_rows(resolved == "dualshock")
 		for r: Array in rows:
 			var lbl := GameTheme.label("%s: %s" % [r[0], r[1]], &"Small", true)
 			lbl.add_theme_color_override(&"font_color", Color("e4d6b8"))

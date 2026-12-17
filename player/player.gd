@@ -61,6 +61,14 @@ var pad_invert_y := false
 var pad_rumble := true
 var _joy_axis_ok := {}
 var _rt_down := false
+var _l1_down_ms := -1          ## L1 / LB went down: a quick tap rolls, holding it opens the wheel
+var _l1_dev := -1
+var _stick_last := Vector2.ZERO
+var _stick_same_t := 0.0
+var _stick_stuck := false      ## the right stick reads the same tilt for ages: a value left behind, not a thumb
+var _stick_stuck_at := Vector2.ZERO
+var _pad_flicked := false
+const L1_HOLD_MS := 220
 
 ## what the HUD shows about what is in front of you
 var target: Creature           ## the thing your next swing would hit
@@ -1180,7 +1188,10 @@ func use_quick(i: int) -> void:
 		return
 	var id := quick[i]
 	if id == &"":
-		said.emit("Key %d is empty. Hold Tab, point at something and press %d." % [i + 1, i + 1])
+		if Options.using_controller():
+			said.emit("D-Pad %s is empty. Hold %s, pick something and press D-Pad %s." % [["Up", "Right", "Down", "Left"][i], Options.btn_short(&"wheel"), ["Up", "Right", "Down", "Left"][i]])
+		else:
+			said.emit("Key %d is empty. Hold Tab, point at something and press %d." % [i + 1, i + 1])
 		return
 	if SkillData.ALL.has(id):
 		if xp_sys and xp_sys.activate_skill(id, self, world):
@@ -1329,10 +1340,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE and hp > 0.0:
 		toggle_lock()
+	if event is InputEventJoypadButton and not event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_LEFT_SHOULDER:
+		# let go before it counted as a hold: that was a tap, so roll
+		if _l1_down_ms >= 0 and hp > 0.0:
+			_l1_down_ms = -1
+			_dodge()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventJoypadButton and event.pressed and hp > 0.0:
 		match (event as InputEventJoypadButton).button_index:
 			JOY_BUTTON_LEFT_SHOULDER:
-				_dodge()
+				_l1_down_ms = Time.get_ticks_msec()
+				_l1_dev = event.device
 				get_viewport().set_input_as_handled()
 				return
 			JOY_BUTTON_LEFT_STICK:
@@ -1344,10 +1363,6 @@ func _unhandled_input(event: InputEvent) -> void:
 						return
 			JOY_BUTTON_RIGHT_STICK:
 				toggle_lock()
-				get_viewport().set_input_as_handled()
-				return
-			JOY_BUTTON_BACK, JOY_BUTTON_TOUCHPAD:
-				open_wheel()
 				get_viewport().set_input_as_handled()
 				return
 			JOY_BUTTON_DPAD_UP:
@@ -1487,6 +1502,7 @@ func _physics_process(delta: float) -> void:
 	if hp <= 0.0:
 		return
 	_hoist(delta)
+	_l1_tick()
 	var busy := SpellCircle.any_open() or CompareCard.open_now
 	var turn := float(Input.is_physical_key_pressed(KEY_L)) - float(Input.is_physical_key_pressed(KEY_J))
 	var tilt := float(Input.is_physical_key_pressed(KEY_U))
@@ -1693,43 +1709,105 @@ func _physics_process(delta: float) -> void:
 			world.sim.ignite(c, 3)
 
 
+## L1 / LB held past a tap: the item wheel opens (and a later let-go picks, as with Tab).
+func _l1_tick() -> void:
+	if _l1_down_ms < 0:
+		return
+	if SpellCircle.any_open() or get_tree().paused or not Input.is_joy_button_pressed(_l1_dev, JOY_BUTTON_LEFT_SHOULDER):
+		# the let-go was missed (a menu took it): forget the press rather than roll later
+		if not Input.is_joy_button_pressed(_l1_dev, JOY_BUTTON_LEFT_SHOULDER) or SpellCircle.any_open():
+			_l1_down_ms = -1
+		return
+	if Time.get_ticks_msec() - _l1_down_ms >= L1_HOLD_MS:
+		_l1_down_ms = -1
+		open_wheel()
+
+
+## The right stick turns the view. Only the controller in use is read, a small dead centre is
+## ignored, and nothing is carried over: when the stick is back in the middle the view stops.
 func _joy_look(delta: float) -> void:
-	var pads := Input.get_connected_joypads()
-	if pads.is_empty() or hp <= 0.0 or lock != null or statuses.flag(&"cannot_act") or get_tree().paused or SpellCircle.any_open() or TitleScreen.open_now or not visible:
+	var jid := Options.active_pad()
+	if jid < 0 or hp <= 0.0 or statuses.flag(&"cannot_act") or get_tree().paused or SpellCircle.any_open() or TitleScreen.open_now or not visible:
 		return
 	var eff_dz := maxf(pad_deadzone, 0.28)
-	for jid: int in pads:
-		var jname := Input.get_joy_name(jid).to_lower()
-		var unmapped_ds := not Input.is_joy_known(jid) and ("dual" in jname or "sony" in jname or "wireless controller" in jname or "ps4" in jname or "ps5" in jname)
-		var rt_axis := JOY_AXIS_TRIGGER_LEFT if unmapped_ds else JOY_AXIS_TRIGGER_RIGHT
-		var rt_val := Input.get_joy_axis(jid, rt_axis)
-		var rt_pressed := rt_val > 0.55 if not unmapped_ds else (rt_val > 0.35 and rt_val < 0.995)
-		if rt_pressed and not _rt_down:
-			_rt_down = true
-			toggle_explore()
-		elif not rt_pressed:
-			_rt_down = false
-		var rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
-		var ry := Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT if unmapped_ds else JOY_AXIS_RIGHT_Y)
-		var xk := "%d:rx" % jid
-		var yk := "%d:ry" % jid
-		if absf(rx) < 0.60:
-			_joy_axis_ok[xk] = true
-		if absf(ry) < 0.60:
-			_joy_axis_ok[yk] = true
-		if not bool(_joy_axis_ok.get(xk, false)) or absf(rx) < eff_dz:
-			rx = 0.0
-		if not bool(_joy_axis_ok.get(yk, false)) or absf(ry) < eff_dz:
-			ry = 0.0
-		var stick := Vector2(rx, ry)
-		var slen := stick.length()
-		if slen > eff_dz:
-			var mag := clampf((slen - eff_dz) / maxf(0.05, 1.0 - eff_dz), 0.0, 1.0)
-			var look_v := stick.normalized() * (mag * mag)
-			if pad_invert_y:
-				look_v.y = -look_v.y
-			_look(look_v * pad_sens * delta)
+	var jname := Input.get_joy_name(jid).to_lower()
+	var unmapped_ds := not Input.is_joy_known(jid) and ("dual" in jname or "sony" in jname or "wireless controller" in jname or "ps4" in jname or "ps5" in jname)
+	# R2 / RT: auto-explore, once per pull
+	var rt_axis := JOY_AXIS_TRIGGER_LEFT if unmapped_ds else JOY_AXIS_TRIGGER_RIGHT
+	var rt_val := Input.get_joy_axis(jid, rt_axis)
+	var rt_pressed := rt_val > 0.55 if not unmapped_ds else (rt_val > 0.35 and rt_val < 0.995)
+	if rt_pressed and not _rt_down:
+		_rt_down = true
+		toggle_explore()
+	elif not rt_pressed:
+		_rt_down = false
+	var rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+	var ry := Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT if unmapped_ds else JOY_AXIS_RIGHT_Y)
+	# an axis that sits away from the middle when first seen is a trigger or a broken pad: not used
+	var xk := "%d:rx" % jid
+	var yk := "%d:ry" % jid
+	if absf(rx) < 0.60:
+		_joy_axis_ok[xk] = true
+	if absf(ry) < 0.60:
+		_joy_axis_ok[yk] = true
+	if not bool(_joy_axis_ok.get(xk, false)):
+		rx = 0.0
+	if not bool(_joy_axis_ok.get(yk, false)):
+		ry = 0.0
+	var raw := Vector2(rx, ry)
+	# a tilt that has not moved by a hair in three seconds is a value the driver left behind when
+	# the stick was let go (no thumb is that still): treat it as centred until it changes
+	if raw.distance_to(_stick_last) < 0.004:
+		_stick_same_t += delta
+	else:
+		_stick_same_t = 0.0
+	_stick_last = raw
+	if not _stick_stuck and _stick_same_t > 3.0 and raw.length() > eff_dz and raw.length() < 0.85:
+		_stick_stuck = true
+		_stick_stuck_at = raw
+	elif _stick_stuck and raw.distance_to(_stick_stuck_at) > 0.08:
+		_stick_stuck = false
+	if _stick_stuck:
+		return
+	if lock != null:
+		# locked on, the view follows the foe. A lock that took itself is let go of by pushing
+		# the stick (so it never seems to turn on its own); a lock you chose hops with a hard flick.
+		if _lock_auto and raw.length() > 0.5:
+			_lock_veto = lock
+			_lock_auto = false
+			_set_lock(null)
+		else:
+			if absf(raw.x) > 0.85 and not _pad_flicked:
+				_pad_flicked = true
+				_switch_lock(signf(raw.x))
+			elif absf(raw.x) < 0.4:
+				_pad_flicked = false
 			return
+	# one round dead centre for the whole stick, scaled so the edge of it is a gentle start
+	var slen := raw.length()
+	if slen <= eff_dz:
+		return
+	var mag := clampf((slen - eff_dz) / maxf(0.05, 1.0 - eff_dz), 0.0, 1.0)
+	var look_v := raw.normalized() * (mag * mag)
+	if pad_invert_y:
+		look_v.y = -look_v.y
+	_look(look_v * pad_sens * delta)
+
+
+## A big blow to you shakes the controller, harder the bigger it is. Chip damage does not.
+func _rumble_hit(amount: float) -> void:
+	if not pad_rumble or not Options.using_controller():
+		return
+	var big := maxf(8.0, max_hp * 0.15)
+	if amount < big and hp > 0.0:
+		return
+	var k := clampf(amount / maxf(1.0, max_hp * 0.4), 0.0, 1.0)
+	var weak := lerpf(0.55, 1.0, k)
+	var strong := lerpf(0.7, 1.0, k)
+	var secs := lerpf(0.22, 0.5, k) if hp > 0.0 else 0.7
+	var jid := Options.active_pad()
+	if jid >= 0:
+		Input.start_joy_vibration(jid, weak, strong, secs)
 
 
 # --- what is in front of you -------------------------------------------------------------------
@@ -2714,9 +2792,7 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind := &"blunt
 	kick_fov(-3.5)
 	if amount >= 4.0 and world:
 		world.hitstop(0.14)
-	if pad_rumble and (amount >= 4.0 or hp <= 0.0):
-		for jid: int in Input.get_connected_joypads():
-			Input.start_joy_vibration(jid, 0.85, 1.0, 0.28)
+	_rumble_hit(amount)
 	velocity += push
 	Babble.voice(voice_kind, "oof", global_position + Vector3.UP, voice_pitch)
 	Sfx.play(&"bump", 2.0)
@@ -2761,9 +2837,7 @@ func hurt(amount: float, kind: StringName, source: Node3D = null) -> void:
 		_combat_t = 3.0
 		if _swing_t <= 0.0:
 			_body_act(&"hit", 0.3, 2.4, 0.1)
-	if pad_rumble and (amount >= 4.0 or hp <= 0.0):
-		for jid: int in Input.get_connected_joypads():
-			Input.start_joy_vibration(jid, 0.80, 0.95, 0.24)
+	_rumble_hit(amount)
 	hp_changed.emit(hp, max_hp)
 	if hp <= 0.0:
 		_die(source, kind)
