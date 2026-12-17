@@ -16,9 +16,19 @@ static func note_input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
 		input_is_pad = true
 		last_pad = event.device
-	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.35:
-		input_is_pad = true
-		last_pad = event.device
+	elif event is InputEventJoypadMotion:
+		# only a real push counts: an axis that rests away from the middle (a trigger read raw, a
+		# worn stick) or a twitch of a resting stick must not take the screen from the keyboard
+		var m := event as InputEventJoypadMotion
+		var key := "%d:%d" % [m.device, m.axis]
+		var v := m.axis_value
+		var prev := float(_axis_last.get(key, v))
+		_axis_last[key] = v
+		if absf(v) < 0.6:
+			_axis_ok[key] = true
+		if bool(_axis_ok.get(key, false)) and absf(v) > 0.6 and absf(prev) <= 0.6:
+			input_is_pad = true
+			last_pad = event.device
 	elif event is InputEventKey and event.pressed:
 		input_is_pad = false
 	elif event is InputEventMouseButton and event.pressed:
@@ -47,6 +57,7 @@ static func active_pad() -> int:
 
 
 static var _axis_ok := {}
+static var _axis_last := {}
 static var _tick_ms := -1000
 
 

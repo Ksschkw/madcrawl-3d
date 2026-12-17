@@ -91,7 +91,7 @@ func _ready() -> void:
 func _hint_text() -> String:
 	if Options.using_controller():
 		return "[Left / Right] look  ·  [%s] choose  ·  [%s] decide later" % [Options.btn_short(&"confirm"), Options.btn_short(&"back")]
-	return "[Esc] decide later  ·  [K] everything you remember"
+	return "[1 / 2 / 3] or click to choose  ·  [Esc] decide later  ·  [K] everything you remember"
 
 
 func _centred_line(text: String, y: float, style: StringName, colour: Color) -> Label:
@@ -228,6 +228,15 @@ func _input(event: InputEvent) -> void:
 			choose(1)
 		KEY_3:
 			choose(2)
+		KEY_LEFT, KEY_A:
+			if _dealt:
+				_focus_choice(_sel - 1)
+		KEY_RIGHT, KEY_D:
+			if _dealt:
+				_focus_choice(_sel + 1)
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if _dealt:
+				choose(_sel)
 		KEY_ESCAPE:
 			_close()
 		KEY_K:

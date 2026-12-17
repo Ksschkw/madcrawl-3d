@@ -106,6 +106,24 @@ func raw_input(event: InputEvent) -> bool:
 		KEY_H:
 			_show_help(not _help)
 			return true
+		KEY_LEFT, KEY_UP:
+			if not _help and not _items.is_empty():
+				_hover = posmod((_hover if _hover >= 0 else 0) - 1, _items.size())
+				_sure = -1
+				Options.ui_tick(-12.0, 1.5)
+			return true
+		KEY_RIGHT, KEY_DOWN:
+			if not _help and not _items.is_empty():
+				_hover = posmod((_hover if _hover >= 0 else -1) + 1, _items.size())
+				_sure = -1
+				Options.ui_tick(-12.0, 1.5)
+			return true
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if _help:
+				_show_help(false)
+			elif _hover >= 0:
+				press(_hover)
+			return true
 	return false
 
 
