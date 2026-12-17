@@ -82,6 +82,15 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	Options.note_input(event)
+	if event is InputEventJoypadButton and event.pressed:
+		get_viewport().set_input_as_handled()
+		var jb := (event as InputEventJoypadButton).button_index
+		if _skip.visible and jb in [JOY_BUTTON_B, JOY_BUTTON_START]:
+			_leave()
+		else:
+			_next()
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	get_viewport().set_input_as_handled()
@@ -138,7 +147,8 @@ func _paint() -> void:
 			Color(1.0, 0.82, 0.38, shown) if last else Color(0.95, 0.91, 0.82, shown))
 	if _t > 0.9:
 		var beat := 0.55 + 0.45 * sin(_t * 3.4)
-		Scrawl.draw(_words, "TAP TO MOVE ON", Vector2(s.x * 0.5, s.y - 40.0 * u), 15.0 * u, Color(0.7, 0.9, 0.84, beat), 0, 0.11)
+		var tap_txt := "TAP TO MOVE ON" if not Options.using_controller() else ("TAP / [Cross] TO MOVE ON" if Options.pad_style_resolved() == "dualshock" else "TAP / [A] TO MOVE ON")
+		Scrawl.draw(_words, tap_txt, Vector2(s.x * 0.5, s.y - 40.0 * u), 15.0 * u, Color(0.7, 0.9, 0.84, beat), 0, 0.11)
 	# up out of black at the start, and back into it at the end
 	var dark := maxf(1.0 - _t * 1.2 if _i == 0 else 0.0, _out / 0.7 if _out >= 0.0 else 0.0)
 	if dark > 0.0:

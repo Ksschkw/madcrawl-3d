@@ -58,6 +58,33 @@ func opened() -> void:
 
 
 func raw_input(event: InputEvent) -> bool:
+	Options.note_input(event)
+	if event is InputEventJoypadButton and event.pressed:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				if _help:
+					_show_help(false)
+				else:
+					wants_close.emit()
+				return true
+			JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER:
+				if not _help and not _items.is_empty():
+					_hover = posmod((_hover if _hover >= 0 else 0) - 1, _items.size())
+					_sure = -1
+					Sfx.play(&"ui_pick", -12.0, 1.5)
+				return true
+			JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER:
+				if not _help and not _items.is_empty():
+					_hover = posmod((_hover if _hover >= 0 else -1) + 1, _items.size())
+					_sure = -1
+					Sfx.play(&"ui_pick", -12.0, 1.5)
+				return true
+			JOY_BUTTON_A, JOY_BUTTON_X:
+				if _help:
+					_show_help(false)
+				elif _hover >= 0:
+					press(_hover)
+				return true
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return false
 	match (event as InputEventKey).physical_keycode:
@@ -127,6 +154,19 @@ func _process(delta: float) -> void:
 		return
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_t += real
+	if not _help and not _items.is_empty():
+		var pads := Input.get_connected_joypads()
+		if not pads.is_empty():
+			if _hover < 0 and Options.using_controller():
+				_hover = 0
+			var jid := pads[0]
+			var ls := Vector2(Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y))
+			if ls.length() > 0.45:
+				var now := wedge_at(MID + ls.normalized() * ((INNER + OUTER) * 0.5))
+				if now >= 0 and now != _hover:
+					_hover = now
+					_sure = -1
+					Sfx.play(&"ui_pick", -12.0, 1.5)
 	for i in _items.size():
 		_lift[i] = move_toward(_lift[i], 1.0 if i == _hover else 0.0, real * 7.0)
 	queue_redraw()

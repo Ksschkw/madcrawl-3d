@@ -314,8 +314,9 @@ class PromptPlaque extends Node3D:
 				face.set_corner_radius_all(5)
 				draw_style_box(face, Rect2(kr.position, kr.size - Vector2(0, 4)))
 				var kf := GameTheme.body(800)
-				var kw := kf.get_string_size("E", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-				draw_string(kf, kr.position + Vector2((kr.size.x - kw) * 0.5, 21.0), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, GameTheme.INK)
+				var cap := Options.btn_short(&"use_cap")
+				var kw := kf.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+				draw_string(kf, kr.position + Vector2((kr.size.x - kw) * 0.5, 21.0), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, GameTheme.INK)
 
 			var bc := Vector2(origin.x + badge_x + 20.0, cy)
 			draw_circle(bc, 20.0, Color(0.08, 0.06, 0.08, 0.96))
@@ -384,12 +385,14 @@ class PromptPlaque extends Node3D:
 		visible = false
 
 	func show_prompt(focus: Node3D, focus_text: String) -> void:
-		var sig := "%d|%s" % [focus.get_instance_id() if focus else 0, focus_text]
+		var pad_tag := "%s|%s" % [Options.using_controller(), Options.pad_style_resolved()]
+		var sig := "%d|%s|%s" % [focus.get_instance_id() if focus else 0, focus_text, pad_tag]
 		if sig == _was:
 			return
 		_was = sig
 		var has_key := focus_text.begins_with("[E] ")
-		var body := (focus_text.substr(4) if has_key else focus_text).strip_edges()
+		var raw_body := (focus_text.substr(4) if has_key else focus_text).strip_edges()
+		var body := Options.adapt_text(raw_body)
 		if focus is Loot:
 			var loot := focus as Loot
 			_face.icon_id = &"key" if loot.kind == &"key" else ItemSlot.icon_for(loot.id)
@@ -480,6 +483,10 @@ var _upgrade_cd := {}
 var _upgrade_frozen := {}
 var _explore_btn: Button
 var _explore_banner: ExploreBanner
+var _pad_help: InkPanel
+var _pad_pic: TextureRect
+var _pad_list: VBoxContainer
+var _pad_style_shown := ""
 
 
 func setup(w: Node) -> void:
@@ -714,6 +721,8 @@ void fragment() {
 	_ignore(_upgrade_pulse)
 	root.add_child(_upgrade_pulse)
 
+	_build_pad_help()
+
 	# in the world, not on the screen
 	_prompt = PromptPlaque.new()
 	world.add_child(_prompt)
@@ -766,17 +775,106 @@ func _outlined(parent: Control, size: int, color: Color) -> Label:
 
 
 ## The small card (the few keys you need first) or the whole list in two columns.
+func _build_pad_help() -> void:
+	_pad_help = InkPanel.new()
+	_pad_help.set_badge(&"rune", GameTheme.TORCH)
+	_ignore(_pad_help)
+	_pad_help.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_pad_help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_pad_help.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_pad_help.offset_right = -24.0
+	_pad_help.visible = false
+	add_child(_pad_help)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 8)
+	_ignore(box)
+	_pad_help.add_child(box)
+	_pad_pic = TextureRect.new()
+	_pad_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pad_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_pad_pic.custom_minimum_size = Vector2(260, 175)
+	_ignore(_pad_pic)
+	box.add_child(_pad_pic)
+	_pad_list = VBoxContainer.new()
+	_pad_list.add_theme_constant_override(&"separation", 3)
+	_ignore(_pad_list)
+	box.add_child(_pad_list)
+
+
+func _refresh_pad_help() -> void:
+	if _pad_help == null:
+		return
+	var style := Options.pad_style_resolved()
+	var want_show := Options.using_controller() and ((pause_spell != null and pause_spell.is_open) or (_controls_full and _controls != null and _controls.modulate.a > 0.5))
+	_pad_help.visible = want_show
+	if not want_show or style == _pad_style_shown:
+		return
+	_pad_style_shown = style
+	var path := "res://assets/ui/controller_%s.png" % style
+	if ResourceLoader.exists(path):
+		_pad_pic.texture = load(path)
+	for ch in _pad_list.get_children():
+		ch.queue_free()
+	var ds := style == "dualshock"
+	var rows: Array = [
+		["Left / Right Stick", "Move / Look"],
+		["Triangle" if ds else "Y", "Attack (hold heavy)"],
+		["L2 / R2" if ds else "LT / RT", "Throw / Auto-Explore"],
+		["L1 / R1" if ds else "LB / RB", "Roll / Guard & Parry"],
+		["Square / Cross" if ds else "X / A", "Use / Jump & Confirm"],
+		["Circle" if ds else "B", "Esc / Back / Pause"],
+		["L3 / R3", "Sprint (Examine) / Lock"],
+		["Touchpad" if ds else "View", "Item Wheel (L stick)"],
+		["D-Pad", "Quick slots 1–4"],
+	]
+	for r: Array in rows:
+		var l := GameTheme.label("%s:  %s" % [r[0], r[1]], &"Small", true)
+		l.add_theme_color_override(&"font_color", Color("e4d6b8"))
+		_pad_list.add_child(l)
+
+
 func _show_controls(full: bool) -> void:
 	_controls_full = full
+	_refresh_controls_rows()
 	for kh in _controls_rows:
 		kh.visible = full or bool(kh.get_meta(&"short", false))
 	var grid := _controls_rows[0].get_parent() as GridContainer if not _controls_rows.is_empty() else null
 	if grid:
 		grid.columns = 2 if full else 1
-	# shrink to nothing at its own corner; it grows back up and to the right as far as it
-	# needs (setting `size` would hold the top still and push the rest off the screen)
 	_controls.offset_top = _controls.offset_bottom
 	_controls.offset_right = _controls.offset_left
+
+
+func _refresh_controls_rows() -> void:
+	if _controls_rows.is_empty():
+		return
+	var grid := _controls_rows[0].get_parent() as GridContainer
+	if grid == null:
+		return
+	for kh in _controls_rows:
+		kh.queue_free()
+	_controls_rows.clear()
+	for row: Array in CONTROLS:
+		var key_txt: String = Options.adapt_text(String(row[0]))
+		if Options.using_controller():
+			match String(row[0]):
+				"WASD": key_txt = Options.btn_short(&"move")
+				"Left click": key_txt = Options.btn_short(&"attack")
+				"Right click": key_txt = Options.btn_short(&"off_hand")
+				"Ctrl / C": key_txt = Options.btn_short(&"dodge")
+				"Z / MMB": key_txt = Options.btn_short(&"lock")
+				"E": key_txt = Options.btn_short(&"use")
+				"R": key_txt = Options.btn_short(&"steal")
+				"1-4": key_txt = "D-Pad"
+				"Tab": key_txt = "%s + L" % Options.btn_short(&"wheel")
+				"X": key_txt = Options.btn_short(&"explore")
+				"F": key_txt = Options.btn_short(&"throw")
+				"H": key_txt = Options.btn_short(&"help")
+				"Esc": key_txt = Options.btn_short(&"back")
+		var kh := KeyHint.new(key_txt, row[1] if row[0] != "H" else "all controls")
+		kh.set_meta(&"short", row[0] in CONTROLS_SHORT)
+		grid.add_child(kh)
+		_controls_rows.append(kh)
 
 func _controls_card() -> InkPanel:
 	var p := InkPanel.new()
@@ -1091,6 +1189,22 @@ func _toggle_log() -> void:
 			get_tree().paused = true)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	Options.note_input(event)
+	if event is InputEventJoypadButton and event.pressed:
+		var jb := (event as InputEventJoypadButton).button_index
+		if jb in [JOY_BUTTON_START, JOY_BUTTON_B]:
+			if _full_log.visible:
+				_toggle_log()
+				get_viewport().set_input_as_handled()
+			elif world.player and world.player.auto_explore and world.player.auto_explore.active:
+				world.player.auto_explore.stop("paused")
+				get_viewport().set_input_as_handled()
+			elif pause_spell and world.player_alive() and not SpellCircle.any_open():
+				pause_spell.open()
+				get_viewport().set_input_as_handled()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
@@ -1142,19 +1256,21 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_age_log(real)
 	_place_objective(real)
-	if _explore_btn and p.auto_explore:
+		if _explore_btn and p.auto_explore:
 		var walking := p.auto_explore.active
 		var asking := p.auto_explore.asking()
-		var label := "Stop (X)" if walking else ("To stairs (X)" if asking else "Explore (X)")
+		var exp_key := Options.btn_short(&"explore")
+		var label := "Stop (%s)" % exp_key if walking else ("To stairs (%s)" % exp_key if asking else "Explore (%s)" % exp_key)
 		if _explore_btn.text != label:
 			_explore_btn.text = label
 		if _explore_banner:
 			_explore_banner.visible = (walking or asking) and not SpellCircle.showing() and p.hp > 0.0
 			_explore_banner.asking = asking
 			if asking:
-				_explore_banner.heading = "X AGAIN: THE STAIRS"
+				_explore_banner.heading = "%s AGAIN: THE STAIRS" % exp_key.to_upper()
 			else:
 				_explore_banner.heading = "TO THE STAIRS" if p.auto_explore.going_to_stairs else "EXPLORING"
+	_refresh_pad_help()
 	# a conjured menu is in the world: the flat screen gets out of its way
 	root.modulate.a = move_toward(root.modulate.a, 0.0 if SpellCircle.showing() else 1.0, real * 6.0)
 	_vig.set_shader_parameter(&"hurt", p.hurt_flash() * 2.5 + (0.25 if p.hp < p.max_hp * 0.3 else 0.0))

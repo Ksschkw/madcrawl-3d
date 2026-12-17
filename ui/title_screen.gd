@@ -7,6 +7,8 @@ extends CanvasLayer
 
 signal dismissed
 
+static var open_now := false
+
 const ART := "res://ui/title/"
 const SLAM_AT := TitleDiorama.BURST_AT + 0.16   ## the name lands just after the fist
 const TAGLINE := "the stairs only go down. so do you. again."
@@ -48,6 +50,7 @@ var _page_story := false       ## the web page is still telling it
 
 
 func _ready() -> void:
+	open_now = true
 	layer = 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var options: Dictionary = Profile.data.options
@@ -121,6 +124,7 @@ func _tell_story() -> void:
 ## However the title goes away (play, new run, test lab), the world is drawn again. The flag
 ## lives on the root window, so it would outlast a scene reload.
 func _exit_tree() -> void:
+	open_now = false
 	get_viewport().disable_3d = false
 
 
@@ -160,7 +164,26 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _leaving or held() or not (event is InputEventKey and event.pressed and not event.echo):
+	Options.note_input(event)
+	if _leaving or held():
+		return
+	if event is InputEventJoypadButton and event.pressed:
+		get_viewport().set_input_as_handled()
+		_hurry()
+		var jb := (event as InputEventJoypadButton).button_index
+		if _panel:
+			if jb in [JOY_BUTTON_B, JOY_BUTTON_START]:
+				_close_panel()
+			return
+		match jb:
+			JOY_BUTTON_DPAD_UP:
+				_select(_sel - 1)
+			JOY_BUTTON_DPAD_DOWN:
+				_select(_sel + 1)
+			JOY_BUTTON_A, JOY_BUTTON_START:
+				_choose(_items[_sel][1])
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var key := (event as InputEventKey).physical_keycode
 	get_viewport().set_input_as_handled()
@@ -398,7 +421,7 @@ func _open_panel(id: StringName) -> void:
 	col.add_theme_constant_override(&"separation", 10)
 	card.add_child(col)
 	var head := Control.new()
-	var title: String = {&"how": "HOW TO PLAY", &"settings": "SETTINGS", &"credits": "CREDITS"}[id]
+	var title: String = {&"how": "HOW TO PLAY", &"settings": "SETTINGS", &"controller": "CONTROLLER", &"credits": "CREDITS"}[id]
 	head.custom_minimum_size = Vector2(0, 54)
 	head.draw.connect(func() -> void:
 		Scrawl.draw(head, title, head.size * 0.5, 34.0, Color(1.0, 0.82, 0.38), 0, 0.1))
@@ -417,6 +440,8 @@ func _open_panel(id: StringName) -> void:
 				col.add_child(b)
 		&"settings":
 			_settings(col)
+		&"controller":
+			_controller_settings(col)
 	var back := Button.new()
 	back.text = "Back   [Esc]"
 	back.focus_mode = Control.FOCUS_NONE
@@ -439,7 +464,7 @@ func _close_panel() -> void:
 	if _panel:
 		_panel.queue_free()
 		_panel = null
-		if _panel_id == &"settings":
+		if _panel_id in [&"settings", &"controller"]:
 			Profile.save()
 		_panel_id = &""
 
@@ -454,6 +479,82 @@ func _settings(col: VBoxContainer) -> void:
 	_toggle(col, "Start in first person", "first_person", o)
 	_toggle(col, "Longer parry window", "parry_assist", o)
 	_toggle(col, "Hold the button to keep swinging", "hold_repeat", o)
+	var pad_btn := Button.new()
+	pad_btn.text = "Controller Settings  (%s)" % Options.pad_style_resolved().capitalize()
+	pad_btn.focus_mode = Control.FOCUS_NONE
+	pad_btn.add_theme_font_override(&"font", GameTheme.body(800))
+	pad_btn.pressed.connect(func() -> void: _open_panel(&"controller"))
+	col.add_child(pad_btn)
+
+
+func _controller_settings(col: VBoxContainer) -> void:
+	var o: Dictionary = Profile.data.options
+	var style_row := HBoxContainer.new()
+	style_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	style_row.add_theme_constant_override(&"separation", 8)
+	col.add_child(style_row)
+
+	var pic := TextureRect.new()
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(260, 175)
+	col.add_child(pic)
+
+	var legend := GridContainer.new()
+	legend.columns = 2
+	legend.add_theme_constant_override(&"h_separation", 24)
+	legend.add_theme_constant_override(&"v_separation", 4)
+	col.add_child(legend)
+
+	var style_btns := {}
+	var refresh := func() -> void:
+		var pref := String(o.get("pad_style", "auto"))
+		var resolved := Options.pad_style_resolved()
+		var path := "res://assets/ui/controller_%s.png" % resolved
+		if ResourceLoader.exists(path):
+			pic.texture = load(path)
+		for k: String in style_btns:
+			var b: Button = style_btns[k]
+			b.modulate = GameTheme.TORCH if k == pref else Color(0.85, 0.82, 0.76)
+		for ch in legend.get_children():
+			ch.queue_free()
+		var ds := resolved == "dualshock"
+		var rows: Array = [
+			["Triangle" if ds else "Y", "Attack (hold heavy)"],
+			["L2 / R2" if ds else "LT / RT", "Throw / Auto-Explore"],
+			["L1 / R1" if ds else "LB / RB", "Roll / Guard & Parry"],
+			["Cross / Square" if ds else "A / X", "Jump / Use"],
+			["Circle" if ds else "B", "Esc / Back / Pause"],
+			["L3 / R3", "Sprint (Examine) / Lock-on"],
+			["D-Pad", "Quick slots 1–4"],
+			["Touchpad" if ds else "View", "Item Wheel (L stick)"],
+		]
+		for r: Array in rows:
+			var lbl := GameTheme.label("%s: %s" % [r[0], r[1]], &"Small", true)
+			lbl.add_theme_color_override(&"font_color", Color("e4d6b8"))
+			legend.add_child(lbl)
+
+	for pair: Array in [["auto", "Auto"], ["xbox", "Xbox"], ["dualshock", "DualShock"]]:
+		var btn := Button.new()
+		btn.text = pair[1]
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override(&"font", GameTheme.body(800))
+		var key: String = pair[0]
+		btn.pressed.connect(func() -> void:
+			o["pad_style"] = key
+			Options.apply_controller()
+			refresh.call())
+		style_btns[key] = btn
+		style_row.add_child(btn)
+
+	refresh.call()
+	_slider(col, "Stick sensitivity", 1.0, 5.0, float(o.get("pad_sens", 2.6)), func(v: float) -> void:
+		o["pad_sens"] = v)
+	_slider(col, "Stick deadzone", 0.12, 0.45, float(o.get("pad_deadzone", 0.26)), func(v: float) -> void:
+		o["pad_deadzone"] = v
+		Options.apply_controller())
+	_toggle(col, "Invert Y axis", "pad_invert_y", o)
+	_toggle(col, "Controller vibration", "pad_rumble", o)
 
 
 func _slider(col: VBoxContainer, text: String, from: float, to: float, value: float, changed: Callable) -> void:

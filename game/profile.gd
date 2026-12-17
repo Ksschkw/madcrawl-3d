@@ -33,7 +33,11 @@ static func fresh() -> Dictionary:
 		"sunshards": 0,
 		"hub": {"talked": {}, "seen_death_lines": {}},
 		"habits": {"fire": 0, "melee": 0, "ranged": 0, "stealth": 0, "stairs": 0, "potions": 0},
-		"options": {"sens": 0.0025, "parry_assist": false, "volume": 0.8},
+		"options": {
+			"sens": 0.0025, "parry_assist": false, "volume": 0.8,
+			"pad_style": "auto", "pad_sens": 2.6, "pad_deadzone": 0.30,
+			"pad_invert_y": false, "pad_rumble": true,
+		},
 	}
 
 

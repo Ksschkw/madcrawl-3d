@@ -55,6 +55,12 @@ var _poly_saved := {}
 var _poly_node: Node3D
 var statuses: StatusSet
 var mouse_sens := 0.0025
+var pad_sens := 2.6
+var pad_deadzone := 0.30
+var pad_invert_y := false
+var pad_rumble := true
+var _joy_axis_ok := {}
+var _rt_down := false
 
 ## what the HUD shows about what is in front of you
 var target: Creature           ## the thing your next swing would hit
@@ -1291,6 +1297,7 @@ func _drop_off_hand() -> void:
 
 ## Looking runs in _input, ahead of the interface, so nothing drawn on screen can swallow it.
 func _input(event: InputEvent) -> void:
+	Options.note_input(event)
 	if hp <= 0.0 or SpellCircle.any_open():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1314,7 +1321,7 @@ func _look(by: Vector2) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if SpellCircle.any_open():
+	if SpellCircle.any_open() or TitleScreen.open_now or get_tree().paused or not visible:
 		return
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and hp > 0.0:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1322,6 +1329,43 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE and hp > 0.0:
 		toggle_lock()
+	if event is InputEventJoypadButton and event.pressed and hp > 0.0:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_LEFT_SHOULDER:
+				_dodge()
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_LEFT_STICK:
+				if not in_combat() and Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back").length() < 0.25:
+					var corpse := nearest_corpse()
+					if corpse != null:
+						corpse.interact(self)
+						get_viewport().set_input_as_handled()
+						return
+			JOY_BUTTON_RIGHT_STICK:
+				toggle_lock()
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_BACK, JOY_BUTTON_TOUCHPAD:
+				open_wheel()
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_DPAD_UP:
+				use_quick(0)
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_DPAD_RIGHT:
+				use_quick(1)
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_DPAD_DOWN:
+				use_quick(2)
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_DPAD_LEFT:
+				use_quick(3)
+				get_viewport().set_input_as_handled()
+				return
 	if event is InputEventKey and event.pressed and not event.echo and hp > 0.0:
 		match (event as InputEventKey).physical_keycode:
 			KEY_F5, KEY_P:
@@ -1492,7 +1536,8 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 40.0 * delta)
 		move_and_slide()
 		_update_focus()
-		_feel(delta, Vector2(velocity.x, velocity.z).length())
+		_joy_look(delta)
+		_feel(delta, 0.0)
 		return
 	if Input.is_action_just_pressed(&"jump") and is_on_floor():
 		if breath >= 6.0:
@@ -1515,7 +1560,7 @@ func _physics_process(delta: float) -> void:
 		_update_focus()
 		_feel(delta, DODGE_SPEED)
 		return
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or not Input.get_connected_joypads().is_empty()
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	if auto_explore and auto_explore.active:
 		if input.length() > 0.1 or (captured and Input.is_action_just_pressed(&"attack")):
@@ -1525,7 +1570,8 @@ func _physics_process(delta: float) -> void:
 			move_and_slide()
 			_collect_nearby_gold()
 			_update_focus()
-			_feel(delta, Vector2(velocity.x, velocity.z).length())
+			_joy_look(delta)
+			_feel(delta, walk_speed)
 			return
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
 	var full := haul.carrying()     # both arms round a barrel
@@ -1599,6 +1645,7 @@ func _physics_process(delta: float) -> void:
 				haul.place()
 			elif Input.is_action_just_pressed(&"throw"):
 				haul.toss()
+		_joy_look(delta)
 		_feel(delta, Vector2(velocity.x, velocity.z).length())
 		return
 	if captured and not busy and Input.is_action_just_pressed(&"attack") and not Input.is_action_pressed(&"attack"):
@@ -1637,12 +1684,52 @@ func _physics_process(delta: float) -> void:
 		_throw()
 	if Input.is_action_just_pressed(&"shout") and not busy:
 		shout()
+	_joy_look(delta)
 	_feel(delta, Vector2(velocity.x, velocity.z).length())
 	# torch-carrying through gas, oil, hay, or webs sets them alight
 	if off_hand and off_hand.name == "Torch":
 		var c: Vector2i = world.map.cell_of(global_position)
 		if world.sim.gas_at(c) > 0.14 or world.sim.surface_at(c) in [&"oil", &"web"] or world.map.at(c) == DungeonMap.T.HAY:
 			world.sim.ignite(c, 3)
+
+
+func _joy_look(delta: float) -> void:
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty() or hp <= 0.0 or lock != null or statuses.flag(&"cannot_act") or get_tree().paused or SpellCircle.any_open() or TitleScreen.open_now or not visible:
+		return
+	var eff_dz := maxf(pad_deadzone, 0.28)
+	for jid: int in pads:
+		var jname := Input.get_joy_name(jid).to_lower()
+		var unmapped_ds := not Input.is_joy_known(jid) and ("dual" in jname or "sony" in jname or "wireless controller" in jname or "ps4" in jname or "ps5" in jname)
+		var rt_axis := JOY_AXIS_TRIGGER_LEFT if unmapped_ds else JOY_AXIS_TRIGGER_RIGHT
+		var rt_val := Input.get_joy_axis(jid, rt_axis)
+		var rt_pressed := rt_val > 0.55 if not unmapped_ds else (rt_val > 0.35 and rt_val < 0.995)
+		if rt_pressed and not _rt_down:
+			_rt_down = true
+			toggle_explore()
+		elif not rt_pressed:
+			_rt_down = false
+		var rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+		var ry := Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT if unmapped_ds else JOY_AXIS_RIGHT_Y)
+		var xk := "%d:rx" % jid
+		var yk := "%d:ry" % jid
+		if absf(rx) < 0.60:
+			_joy_axis_ok[xk] = true
+		if absf(ry) < 0.60:
+			_joy_axis_ok[yk] = true
+		if not bool(_joy_axis_ok.get(xk, false)) or absf(rx) < eff_dz:
+			rx = 0.0
+		if not bool(_joy_axis_ok.get(yk, false)) or absf(ry) < eff_dz:
+			ry = 0.0
+		var stick := Vector2(rx, ry)
+		var slen := stick.length()
+		if slen > eff_dz:
+			var mag := clampf((slen - eff_dz) / maxf(0.05, 1.0 - eff_dz), 0.0, 1.0)
+			var look_v := stick.normalized() * (mag * mag)
+			if pad_invert_y:
+				look_v.y = -look_v.y
+			_look(look_v * pad_sens * delta)
+			return
 
 
 # --- what is in front of you -------------------------------------------------------------------
@@ -2627,6 +2714,9 @@ func take_hit(amount: float, from: Node3D, push := Vector3.ZERO, kind := &"blunt
 	kick_fov(-3.5)
 	if amount >= 4.0 and world:
 		world.hitstop(0.14)
+	if pad_rumble and (amount >= 4.0 or hp <= 0.0):
+		for jid: int in Input.get_connected_joypads():
+			Input.start_joy_vibration(jid, 0.85, 1.0, 0.28)
 	velocity += push
 	Babble.voice(voice_kind, "oof", global_position + Vector3.UP, voice_pitch)
 	Sfx.play(&"bump", 2.0)
@@ -2671,6 +2761,9 @@ func hurt(amount: float, kind: StringName, source: Node3D = null) -> void:
 		_combat_t = 3.0
 		if _swing_t <= 0.0:
 			_body_act(&"hit", 0.3, 2.4, 0.1)
+	if pad_rumble and (amount >= 4.0 or hp <= 0.0):
+		for jid: int in Input.get_connected_joypads():
+			Input.start_joy_vibration(jid, 0.80, 0.95, 0.24)
 	hp_changed.emit(hp, max_hp)
 	if hp <= 0.0:
 		_die(source, kind)

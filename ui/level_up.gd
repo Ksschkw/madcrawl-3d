@@ -16,6 +16,8 @@ var _choices: Array[Choice] = []
 var _age := 0.0
 var _closing := false
 var _picking := false
+var _sel := 0
+var _joy_axis_cd := 0.0
 
 
 ## One per branch where it can be, three at most, and only upgrades that do something.
@@ -124,15 +126,53 @@ func _deal() -> void:
 		var tw := create_tween().set_ignore_time_scale(true).set_parallel()
 		tw.tween_property(c, ^"scale", Vector2.ONE, 0.35).set_delay(i * 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(c, ^"modulate:a", 1.0, 0.2).set_delay(i * 0.07)
+	_sel = mini(1, _choices.size() - 1) if _choices.size() > 1 else 0
+	if Options.using_controller():
+		_focus_choice(_sel)
+
+
+func _focus_choice(idx: int) -> void:
+	if _choices.is_empty():
+		return
+	_sel = posmod(idx, _choices.size())
+	Sfx.play(&"ui_pick", -8.0, 1.35)
+	for i in _choices.size():
+		var c := _choices[i]
+		if not is_instance_valid(c):
+			continue
+		var want := 1.12 if i == _sel else 0.90
+		var tw := create_tween().set_ignore_time_scale(true).set_parallel()
+		tw.tween_property(c, ^"scale", Vector2.ONE * want, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, ^"modulate", Color.WHITE if i == _sel else Color(0.75, 0.72, 0.70, 0.85), 0.14)
 
 
 func _process(delta: float) -> void:
-	_age += delta / maxf(Engine.time_scale, 0.02)
+	var real := delta / maxf(Engine.time_scale, 0.02)
+	_age += real
+	_joy_axis_cd = maxf(0.0, _joy_axis_cd - real)
+	if not _closing and not _picking and _age >= 0.25 and _joy_axis_cd <= 0.0 and not Input.get_connected_joypads().is_empty():
+		var lx := Input.get_joy_axis(Input.get_connected_joypads()[0], JOY_AXIS_LEFT_X)
+		if absf(lx) > 0.55:
+			_joy_axis_cd = 0.22
+			_focus_choice(_sel + (1 if lx > 0.0 else -1))
 	if not _closing and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _input(event: InputEvent) -> void:
+	Options.note_input(event)
+	if event is InputEventJoypadButton and event.pressed:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_B:
+				_close()
+			JOY_BUTTON_A, JOY_BUTTON_X:
+				choose(_sel, true)
+			JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER:
+				_focus_choice(_sel - 1)
+			JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER:
+				_focus_choice(_sel + 1)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for i in _choices.size():
 			var c := _choices[i]

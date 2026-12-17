@@ -727,6 +727,10 @@ func handle_key(event: InputEventKey) -> bool:
 
 
 func raw_input(event: InputEvent) -> bool:
+	if event is InputEventJoypadButton and event.pressed:
+		if (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
+			wants_close.emit()
+			return true
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc := (event as InputEventKey).physical_keycode
 		if kc in [KEY_K, KEY_ESCAPE]:

@@ -112,7 +112,8 @@ func _input(event: InputEvent) -> void:
 	if _phase == &"idle" or _phase == &"done":
 		return
 	var press: bool = (event is InputEventKey and event.pressed and not event.echo) \
-		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventJoypadButton and event.pressed)
 	get_viewport().set_input_as_handled()
 	if not press or _t < 0.45:
 		return

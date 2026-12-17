@@ -31,6 +31,7 @@ var _card_icon: TextureRect
 var _card_name: Label
 var _card_note: Label
 var _on_outer := false
+var _opened_ms := 0
 
 
 func _init(the_player: Player) -> void:
@@ -67,6 +68,7 @@ func opened() -> void:
 	item = -1
 	_entries = entries_of(&"actions") if (player.has_method(&"is_polymorphed") and player.is_polymorphed()) else []
 	_on_outer = false
+	_opened_ms = Time.get_ticks_msec()
 	_lift.fill(0.0)
 	set_process(true)
 	_say()
@@ -221,7 +223,10 @@ func _say() -> void:
 		_card_note.text = e.note
 		if e.has("id") and StringName(e.id) != &"":
 			var on := player.quick.find(StringName(e.id))
-			_card_note.text = "%s\n%s" % [e.note, "On key %d. Press 1-4 to move it." % (on + 1) if on >= 0 else "Press 1-4 to put it on a key."]
+			if Options.using_controller():
+				_card_note.text = "%s\n%s" % [e.note, ("On D-Pad %d · [%s] Use" % [on + 1, Options.btn_short(&"jump")]) if on >= 0 else ("[%s] Use · [D-Pad] Bind" % Options.btn_short(&"jump"))]
+			else:
+				_card_note.text = "%s\n%s" % [e.note, "On key %d. Press 1-4 to move it." % (on + 1) if on >= 0 else "Press 1-4 to put it on a key."]
 
 
 ## Does the chosen thing and closes. With nothing chosen it just closes.
@@ -258,11 +263,43 @@ func raw_input(event: InputEvent) -> bool:
 			MOUSE_BUTTON_RIGHT:
 				wants_close.emit()
 		return true
+	if event is InputEventJoypadButton and event.pressed:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_A:
+				release()
+				return true
+			JOY_BUTTON_B, JOY_BUTTON_BACK, JOY_BUTTON_TOUCHPAD, JOY_BUTTON_START:
+				wants_close.emit()
+				return true
+			JOY_BUTTON_DPAD_UP, JOY_BUTTON_LEFT_SHOULDER:
+				var next_s := posmod((segment if segment >= 0 else 0) - 1, OUTER.size())
+				point(Vector2.from_angle(angle_of(next_s, OUTER.size())) * (R_OUT - 32.0))
+				return true
+			JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_RIGHT_SHOULDER:
+				var next_s := posmod((segment if segment >= 0 else -1) + 1, OUTER.size())
+				point(Vector2.from_angle(angle_of(next_s, OUTER.size())) * (R_OUT - 32.0))
+				return true
+			JOY_BUTTON_DPAD_LEFT:
+				if not _entries.is_empty():
+					var next_i := posmod((item if item >= 0 else 0) - 1, _entries.size())
+					point(Vector2.from_angle(angle_of(next_i, _entries.size())) * R_ITEM)
+				return true
+			JOY_BUTTON_DPAD_RIGHT:
+				if not _entries.is_empty():
+					var next_i := posmod((item if item >= 0 else -1) + 1, _entries.size())
+					point(Vector2.from_angle(angle_of(next_i, _entries.size())) * R_ITEM)
+				return true
 	if event is InputEventKey:
 		var k := event as InputEventKey
-		if k.physical_keycode == KEY_TAB and not k.pressed:
-			release()
-			return true
+		if k.physical_keycode == KEY_TAB:
+			if not k.pressed:
+				var held_ms := Time.get_ticks_msec() - _opened_ms
+				if held_ms >= 240 or segment >= 0:
+					release()
+				return true
+			elif not k.echo and Time.get_ticks_msec() - _opened_ms >= 140:
+				release()
+				return true
 		if k.physical_keycode == KEY_ESCAPE and k.pressed:
 			wants_close.emit()
 			return true
@@ -282,8 +319,14 @@ func raw_input(event: InputEvent) -> bool:
 
 func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
+	if not Input.get_connected_joypads().is_empty():
+		var pads := Input.get_connected_joypads()
+		var jid := pads[0]
+		var ls := Vector2(Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y))
+		if ls.length() > 0.28:
+			point(pointer + ls * 920.0 * real)
 	var moving := false
-	for i in 8:
+	for i in OUTER.size():
 		var want := 1.0 if i == segment else 0.0
 		if not is_equal_approx(_lift[i], want):
 			_lift[i] = move_toward(_lift[i], want, real * 10.0)

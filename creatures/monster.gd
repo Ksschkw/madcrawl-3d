@@ -1252,6 +1252,7 @@ func _physics_process(delta: float) -> void:
 			and _flat_dist(p.global_position) <= interact_reach
 		_examine_tag.visible = show_tag
 		if show_tag:
+			_examine_tag.text = "[%s] Examine" % Options.btn_short(&"examine")
 			_examine_tag.modulate = Color("ffd875") if p.nearest_corpse() == self else Color(0.90, 0.86, 0.74, 0.82)
 	if _guard_shield and state != S.DEAD:
 		_guard(delta)
@@ -2315,7 +2316,7 @@ func _examine_body(p: Player) -> void:
 	box.add_child(spacer)
 
 	var foot := Label.new()
-	foot.text = "[U / Esc / Enter] Close"
+	foot.text = "[%s / %s] Close" % [Options.btn_short(&"examine"), Options.btn_short(&"back")]
 	foot.add_theme_font_override(&"font", GameTheme.body(800))
 	foot.add_theme_font_size_override(&"font_size", 16)
 	foot.add_theme_color_override(&"font_color", Color(DeathFlow.INK, 0.65))
@@ -2352,6 +2353,12 @@ class _CorpseCloser extends Node:
 
 	func _input(event: InputEvent) -> void:
 		if Time.get_ticks_msec() - _opened_ms < 140:
+			return
+		if event is InputEventJoypadButton and event.pressed:
+			if (event as InputEventJoypadButton).button_index in [JOY_BUTTON_START, JOY_BUTTON_B, JOY_BUTTON_A, JOY_BUTTON_LEFT_STICK]:
+				get_viewport().set_input_as_handled()
+				if on_close.is_valid():
+					on_close.call()
 			return
 		if event is InputEventKey and event.pressed and not event.echo:
 			var k := event as InputEventKey

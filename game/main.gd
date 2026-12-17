@@ -347,6 +347,8 @@ func _build_floor(seed_value: int, title: TitleScreen = null) -> void:
 		_hub_test.call_deferred()
 	elif OS.get_cmdline_user_args().has("--arrivalshot"):
 		pass       # ui/arrival.gd takes its own pictures, and must not grab the mouse
+	elif _title_shown or Arrival.wanted() or TitleScreen.open_now:
+		pass       # keep cursor visible on title / intro / arrival screens
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -3940,26 +3942,26 @@ func descend(in_light := false) -> void:
 		var rm := CylinderMesh.new()
 		rm.top_radius = 0.82
 		rm.bottom_radius = 0.82
-		rm.height = 4.5
+		rm.height = 7.5
 		rm.cap_top = false
 		rm.cap_bottom = false
 		ring.mesh = rm
 		ring.material_override = beam_mat
-		ring.global_position = player.global_position + Vector3(0, 2.2, 0)
+		ring.global_position = player.global_position + Vector3(0, 3.6, 0)
 		add_child(ring)
 
 		var core := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.24
 		cm.bottom_radius = 0.34
-		cm.height = 5.0
+		cm.height = 8.0
 		cm.cap_top = false
 		cm.cap_bottom = false
 		core.mesh = cm
 		var cmat := beam_mat.duplicate() as StandardMaterial3D
 		cmat.albedo_color = Color(0.75, 0.96, 1.0, 0.55)
 		core.material_override = cmat
-		core.global_position = player.global_position + Vector3(0, 2.4, 0)
+		core.global_position = player.global_position + Vector3(0, 3.8, 0)
 		add_child(core)
 
 		var motes := CPUParticles3D.new()
@@ -3984,19 +3986,19 @@ func descend(in_light := false) -> void:
 		var start_rot := body_node.rotation.y
 		var tw := create_tween().set_ignore_time_scale(true)
 		tw.set_parallel(true)
-		tw.tween_property(body_node, ^"position:y", start_y + 1.05, 0.60).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.85, 0.60).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(body_node, ^"position:y", start_y + 2.85, 0.68).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.95, 0.68).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tw.tween_method(func(a: float) -> void:
 			if is_instance_valid(dcam):
-				var ppos := look_target + Vector3(0, a * 0.65, 0)
-				var cpos := look_target + base_off.rotated(Vector3.UP, a * 0.45) + Vector3(0, a * 0.4, 0)
-				dcam.global_transform = Transform3D(Basis.looking_at(ppos - cpos, Vector3.UP), cpos), 0.0, 1.0, 0.60).set_trans(Tween.TRANS_SINE)
+				var ppos := look_target + Vector3(0, a * 2.25, 0)
+				var cpos := look_target + base_off.rotated(Vector3.UP, a * 0.45) + Vector3(0, a * 1.45, 0)
+				dcam.global_transform = Transform3D(Basis.looking_at(ppos - cpos, Vector3.UP), cpos), 0.0, 1.0, 0.68).set_trans(Tween.TRANS_SINE)
 		tw.set_parallel(false)
 		tw.chain().tween_callback(func() -> void:
 			Sfx.play(&"blink", -2.0, 0.75)
 			Transition.run(tree, tree.reload_current_scene, "FLOOR %d" % Run.depth, 0.55, 0.6))
 		tw.set_parallel(true)
-		tw.tween_property(body_node, ^"position:y", start_y - 2.4, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(body_node, ^"position:y", start_y - 3.2, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.tween_property(body_node, ^"rotation:y", start_rot + 0.85 + TAU * 4.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.tween_property(dcam, ^"fov", 38.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.tween_property(ring, ^"scale", Vector3(0.22, 1.6, 0.22), 0.55)

@@ -35,6 +35,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and _wait_mouse > 0:
 		if (event as InputEventMouseButton).button_index == _wait_mouse:
 			matched = true
+	elif event is InputEventJoypadButton and event.pressed:
+		matched = true
 	if matched:
 		_release_slow()
 
@@ -55,7 +57,7 @@ func _teach(key: StringName, text: String, seconds := 7.0, keys: Array = [], mou
 		return false
 	Run.coached[key] = true
 	_active_key = key
-	world.hud.hint(text, seconds)
+	world.hud.hint(Options.adapt_text(text), seconds)
 	_cool = 2.0 if Run.tutorial else (seconds + 1.5)
 	if Run.tutorial and (not keys.is_empty() or mouse_btn > 0):
 		_wait_keys = keys

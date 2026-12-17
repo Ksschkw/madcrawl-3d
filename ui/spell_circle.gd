@@ -361,6 +361,10 @@ func _input(event: InputEvent) -> void:
 		copy.global_position = copy.position
 		_view.push_input(copy, true)
 		get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadButton and event.pressed:
+		if (event as InputEventJoypadButton).button_index in [JOY_BUTTON_B, JOY_BUTTON_START]:
+			close()
+			get_viewport().set_input_as_handled()
 	elif event is InputEventKey:
 		if (event as InputEventKey).pressed and content.has_method(&"handle_key") and content.call(&"handle_key", event):
 			get_viewport().set_input_as_handled()
