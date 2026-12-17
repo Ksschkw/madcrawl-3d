@@ -79,6 +79,7 @@ class Face extends Control:
 		_centred(GameTheme.TITLE, big, CENTRE + Vector2(0, 16), 78, Color("fff1dc"))
 		_centred(GameTheme.body(800), small, CENTRE + Vector2(0, 52), 32, Color(1.0, 0.86, 0.7))
 		_sigils()
+		_slots()
 
 	## Clockwise from the top.
 	func _angle(share: float) -> float:
@@ -137,8 +138,26 @@ class Face extends Control:
 				if n > 1:
 					draw_string_outline(font, r.end - Vector2(22, 4), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, 9, Color.BLACK)
 					draw_string(font, r.end - Vector2(22, 4), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
-			draw_string_outline(font, r.position + Vector2(2, 18), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, Color.BLACK)
-			draw_string(font, r.position + Vector2(2, 18), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, GameTheme.RUNE)
+			if Options.using_controller():
+				_dpad_mark(r.position + Vector2(10, 10), i)
+			else:
+				draw_string_outline(font, r.position + Vector2(2, 18), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, Color.BLACK)
+				draw_string(font, r.position + Vector2(2, 18), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, GameTheme.RUNE)
+
+	## The D-pad direction that uses a slot (up, right, down, left for 1-4): a small cross with
+	## that arm lit.
+	func _dpad_mark(at: Vector2, i: int) -> void:
+		var dirs := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
+		draw_circle(at, 13.0, Color.BLACK)
+		for k in 4:
+			var d: Vector2 = dirs[k]
+			var lit := k == i
+			draw_rect(Rect2(at + d * 7.0 - Vector2(3.5, 3.5), Vector2(7, 7)), GameTheme.RUNE if lit else Color(GameTheme.RUNE, 0.3))
+			if lit:
+				var tip := at + d * 13.0
+				var side := d.orthogonal() * 4.0
+				draw_colored_polygon(PackedVector2Array([tip, at + d * 9.0 + side, at + d * 9.0 - side]), GameTheme.RUNE)
+		draw_rect(Rect2(at - Vector2(3.5, 3.5), Vector2(7, 7)), Color(GameTheme.RUNE, 0.3))
 
 
 var face: Face
@@ -221,7 +240,7 @@ func _process(delta: float) -> void:
 		face.beat = maxf(0.0, 1.0 - absf(beat - 0.1) * 12.0) + maxf(0.0, 0.7 - absf(beat - 0.3) * 12.0)
 		changing = true
 	var cd_sig := str(player.xp_sys.cooldowns.keys()) if player.xp_sys else ""
-	var sig := "%s %s %d/%d %d %s" % [str(player.quick), str(player.statuses.active.keys()), ceili(player.hp), int(player.max_hp), int(player.breath), cd_sig]
+	var sig := "%s %s %d/%d %d %s %s" % [str(player.quick), str(player.statuses.active.keys()), ceili(player.hp), int(player.max_hp), int(player.breath), cd_sig, Options.using_controller()]
 	for id in player.quick:
 		sig += " %d" % (player.pack.count(id) if id != &"" else 0)
 	if sig != _signature:

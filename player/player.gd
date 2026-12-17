@@ -77,6 +77,7 @@ var focus_text := ""
 var lock: Creature             ## Z-targeting: the thing you are locked on to
 var _lock_auto := false        ## this lock took itself
 var _lock_veto: Creature       ## let go of by hand: not to be re-taken until it backs off
+var _auto_lock_cd := 0.0      ## after a lock that took itself lets go, a breath before the next
 var hit_zone := &"body"
 var last_slot := &"light_1"
 var guarding := false
@@ -1755,14 +1756,14 @@ func _joy_look(delta: float) -> void:
 	if not bool(_joy_axis_ok.get(yk, false)):
 		ry = 0.0
 	var raw := Vector2(rx, ry)
-	# a tilt that has not moved by a hair in three seconds is a value the driver left behind when
+	# a tilt that has not moved by a hair in a second and a half is a value the driver left behind when
 	# the stick was let go (no thumb is that still): treat it as centred until it changes
 	if raw.distance_to(_stick_last) < 0.004:
 		_stick_same_t += delta
 	else:
 		_stick_same_t = 0.0
 	_stick_last = raw
-	if not _stick_stuck and _stick_same_t > 3.0 and raw.length() > eff_dz and raw.length() < 0.85:
+	if not _stick_stuck and _stick_same_t > 1.5 and raw.length() > eff_dz and raw.length() < 0.85:
 		_stick_stuck = true
 		_stick_stuck_at = raw
 	elif _stick_stuck and raw.distance_to(_stick_stuck_at) > 0.08:
@@ -1772,10 +1773,13 @@ func _joy_look(delta: float) -> void:
 	if lock != null:
 		# locked on, the view follows the foe. A lock that took itself is let go of by pushing
 		# the stick (so it never seems to turn on its own); a lock you chose hops with a hard flick.
-		if _lock_auto and raw.length() > 0.5:
-			_lock_veto = lock
-			_lock_auto = false
-			_set_lock(null)
+		if _lock_auto:
+			# with a controller the lock that took itself does not hold the view: the stick still
+			# turns it, and a firm push lets go of the lock as well
+			if raw.length() > 0.5:
+				_lock_veto = lock
+				_lock_auto = false
+				_set_lock(null)
 		else:
 			if absf(raw.x) > 0.85 and not _pad_flicked:
 				_pad_flicked = true
@@ -1913,7 +1917,7 @@ func _switch_lock(dir: float) -> void:
 		_set_lock(best)
 
 
-func _set_lock(c: Creature) -> void:
+func _set_lock(c: Creature, quiet := false) -> void:
 	if _lock_marker and is_instance_valid(_lock_marker):
 		_lock_marker.queue_free()
 	_lock_marker = null
@@ -1921,7 +1925,8 @@ func _set_lock(c: Creature) -> void:
 	_lock_lost = 0.0
 	if c == null:
 		return
-	Sfx.play(&"ui_pick", -2.0, 1.4)
+	if not quiet:
+		Sfx.play(&"ui_pick", -2.0, 1.4)
 	_lock_marker = MeshInstance3D.new()
 	_lock_marker.mesh = _lock_reticle_mesh()
 	var lmat := StandardMaterial3D.new()
@@ -1979,6 +1984,8 @@ func _auto_lock() -> void:
 		_lock_veto = null
 	if auto_explore and auto_explore.active:
 		return
+	if _auto_lock_cd > 0.0:
+		return
 	var best: Creature = null
 	var best_d := AUTO_LOCK_NEAR
 	for c: Creature in world.creatures:
@@ -1990,19 +1997,22 @@ func _auto_lock() -> void:
 			best = c
 	if best:
 		_lock_auto = true
-		_set_lock(best)
+		_set_lock(best, true)
 
 
 func _lock_step(delta: float) -> void:
+	_auto_lock_cd = maxf(0.0, _auto_lock_cd - delta)
 	if lock == null and hp > 0.0:
 		_auto_lock()
 	if lock != null:
 		if _lock_auto and is_instance_valid(lock) and _flat_to(lock).length() > AUTO_LOCK_FAR:
 			_set_lock(null)
+			_auto_lock_cd = 1.2
 			return
 		if not is_instance_valid(lock) or not lock.alive():
 			# the kill: hop to the next one if the fight goes on, otherwise let go
 			var gone := lock
+			var was_auto := _lock_auto
 			_set_lock(null)
 			var near: Creature = null
 			var near_d := 8.0
@@ -2011,18 +2021,24 @@ func _lock_step(delta: float) -> void:
 					near_d = _flat_to(c).length()
 					near = c
 			if near and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				_set_lock(near)
+				_set_lock(near, was_auto)
 			return
 		if not _lockable(lock):
 			_lock_lost += delta
 			if _lock_lost > 1.5:
+				if _lock_auto:
+					_auto_lock_cd = 1.2
 				_set_lock(null)
 			return
 		_lock_lost = 0.0
 		if _lock_marker and is_instance_valid(_lock_marker):
 			_lock_marker.rotation.y += delta * 1.4
-		# a lock you did not ask for leans on the view more gently
-		_aim_at(lock, 6.0 if _lock_auto else 9.0, 4.0 if _lock_auto else 7.0, delta)
+		# a lock you did not ask for leans on the view more gently, and with a controller only while
+		# you swing (otherwise the view would keep turning after the sticks are let go)
+		var steer := not (_lock_auto and Options.using_controller()) or _swing_cd > 0.0 \
+			or Input.is_action_pressed(&"attack")
+		if steer:
+			_aim_at(lock, 6.0 if _lock_auto else 9.0, 4.0 if _lock_auto else 7.0, delta)
 	elif _magnet > 0.0:
 		_magnet -= delta
 		if is_instance_valid(_magnet_on) and _magnet_on.alive():

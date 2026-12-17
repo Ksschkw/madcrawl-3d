@@ -71,13 +71,13 @@ func raw_input(event: InputEvent) -> bool:
 				if not _help and not _items.is_empty():
 					_hover = posmod((_hover if _hover >= 0 else 0) - 1, _items.size())
 					_sure = -1
-					Sfx.play(&"ui_pick", -12.0, 1.5)
+					Options.ui_tick(-12.0, 1.5)
 				return true
 			JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER:
 				if not _help and not _items.is_empty():
 					_hover = posmod((_hover if _hover >= 0 else -1) + 1, _items.size())
 					_sure = -1
-					Sfx.play(&"ui_pick", -12.0, 1.5)
+					Options.ui_tick(-12.0, 1.5)
 				return true
 			JOY_BUTTON_A, JOY_BUTTON_X:
 				if _help:
@@ -126,7 +126,7 @@ func _gui_input(event: InputEvent) -> void:
 			_hover = now
 			_sure = -1
 			if now >= 0:
-				Sfx.play(&"ui_pick", -12.0, 1.5)
+				Options.ui_tick(-12.0, 1.5)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if _help:
 			if (event.position as Vector2).distance_to(MID + Vector2(0, 340)) < 80.0:
@@ -160,16 +160,16 @@ func _process(delta: float) -> void:
 			if _hover < 0 and Options.using_controller():
 				_hover = 0
 			var jid := Options.active_pad()
-			var ls := Vector2(Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y))
-			var rs := Vector2(Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X), Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y))
+			var ls := Options.stick(jid, false, 0.5)
+			var rs := Options.stick(jid, true, 0.5)
 			if rs.length() > ls.length():
 				ls = rs     # either stick points at a wedge
-			if ls.length() > 0.45:
+			if ls != Vector2.ZERO:
 				var now := wedge_at(MID + ls.normalized() * ((INNER + OUTER) * 0.5))
 				if now >= 0 and now != _hover:
 					_hover = now
 					_sure = -1
-					Sfx.play(&"ui_pick", -12.0, 1.5)
+					Options.ui_tick(-12.0, 1.5)
 	for i in _items.size():
 		_lift[i] = move_toward(_lift[i], 1.0 if i == _hover else 0.0, real * 7.0)
 	queue_redraw()

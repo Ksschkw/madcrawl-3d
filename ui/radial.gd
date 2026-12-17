@@ -189,7 +189,7 @@ func point(at: Vector2) -> void:
 		item = -1
 	if segment != was_segment or item != was_item:
 		if segment >= 0:
-			Sfx.play(&"ui_pick", -10.0, 1.5)
+			Options.ui_tick(-10.0, 1.5)
 		_say()
 	queue_redraw()
 
@@ -321,13 +321,13 @@ func _process(delta: float) -> void:
 	var jid := Options.active_pad()
 	if jid >= 0:
 		# left stick picks the kind on the outer ring, right stick the thing on the inner ring
-		var ls := Vector2(Input.get_joy_axis(jid, JOY_AXIS_LEFT_X), Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y))
-		var rs := Vector2(Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X), Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y))
-		if ls.length() > 0.5:
+		var ls := Options.stick(jid, false, 0.5)
+		var rs := Options.stick(jid, true, 0.5)
+		if ls != Vector2.ZERO:
 			var want_s := _sector(ls, OUTER.size())
 			if want_s != segment:
 				point(Vector2.from_angle(angle_of(want_s, OUTER.size())) * (R_OUT - 32.0))
-		elif rs.length() > 0.5 and not _entries.is_empty():
+		elif rs != Vector2.ZERO and not _entries.is_empty():
 			var want_i := _sector(rs, _entries.size())
 			if want_i != item:
 				point(Vector2.from_angle(angle_of(want_i, _entries.size())) * R_ITEM)

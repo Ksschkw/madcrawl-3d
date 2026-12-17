@@ -153,7 +153,7 @@ func _focus_choice(idx: int, quiet := false) -> void:
 		return
 	_sel = posmod(idx, _choices.size())
 	if not quiet:
-		Sfx.play(&"ui_pick", -8.0, 1.35)
+		Options.ui_tick(-8.0, 1.35)
 	for i in _choices.size():
 		var c := _choices[i]
 		if not is_instance_valid(c):
@@ -177,9 +177,10 @@ func _process(delta: float) -> void:
 			_focus_choice(_sel, true)
 	var jid := Options.active_pad()
 	if not _closing and not _picking and _dealt and jid >= 0:
-		var lx := Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
-		if absf(Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)) > absf(lx):
-			lx = Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+		var lx := Options.stick(jid, false, 0.0).x
+		var rx := Options.stick(jid, true, 0.0).x
+		if absf(rx) > absf(lx):
+			lx = rx
 		if absf(lx) < 0.3:
 			_joy_axis_cd = 0.0        # back in the middle: the next push moves at once
 		elif absf(lx) > 0.55 and _joy_axis_cd <= 0.0:

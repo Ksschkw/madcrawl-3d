@@ -1177,6 +1177,12 @@ func _toggle_log() -> void:
 			get_tree().paused = true)
 
 
+## Something else is up and has the screen (a pick-up card, the level-up medals, a body being
+## examined, a conjured menu): Esc / B is for that, never the pause menu on top of it.
+func _other_menu_open() -> bool:
+	return SpellCircle.any_open() or CompareCard.open_now or LevelUpCard.open_now or get_tree().paused
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	Options.note_input(event)
 	if event is InputEventJoypadButton and event.pressed:
@@ -1188,7 +1194,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif world.player and world.player.auto_explore and world.player.auto_explore.active:
 				world.player.auto_explore.stop("paused")
 				get_viewport().set_input_as_handled()
-			elif pause_spell and world.player_alive() and not SpellCircle.any_open():
+			elif pause_spell and world.player_alive() and not _other_menu_open():
 				pause_spell.open()
 				get_viewport().set_input_as_handled()
 
@@ -1216,7 +1222,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			elif world.player and world.player.auto_explore and world.player.auto_explore.active:
 				world.player.auto_explore.stop("paused")
 				get_viewport().set_input_as_handled()
-			elif pause_spell and world.player_alive() and not SpellCircle.any_open():
+			elif pause_spell and world.player_alive() and not _other_menu_open():
 				pause_spell.open()
 				get_viewport().set_input_as_handled()
 

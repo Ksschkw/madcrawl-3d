@@ -46,6 +46,49 @@ static func active_pad() -> int:
 	return pads[0]
 
 
+static var _axis_ok := {}
+static var _tick_ms := -1000
+
+
+## A DualShock that Godot has no layout for reports its axes raw: the right stick's up-down is
+## axis 5 and the triggers sit on 3 and 4 at -1 when let go.
+static func unmapped_ds(jid: int) -> bool:
+	if jid < 0 or Input.is_joy_known(jid):
+		return false
+	var n := Input.get_joy_name(jid).to_lower()
+	return "dual" in n or "sony" in n or "wireless controller" in n or "ps4" in n or "ps5" in n
+
+
+## One stick of the controller in use, already past a round dead centre (zero inside it). An
+## axis that has never been seen near the middle (a trigger read as a stick) counts as zero.
+static func stick(jid: int, right: bool, dead := 0.3) -> Vector2:
+	if jid < 0:
+		return Vector2.ZERO
+	var ax := JOY_AXIS_RIGHT_X if right else JOY_AXIS_LEFT_X
+	var ay := JOY_AXIS_RIGHT_Y if right else JOY_AXIS_LEFT_Y
+	if right and unmapped_ds(jid):
+		ay = JOY_AXIS_TRIGGER_RIGHT
+	var v := Vector2(_calibrated(jid, ax), _calibrated(jid, ay))
+	return v if v.length() > dead else Vector2.ZERO
+
+
+static func _calibrated(jid: int, axis: int) -> float:
+	var v := Input.get_joy_axis(jid, axis)
+	var key := "%d:%d" % [jid, axis]
+	if absf(v) < 0.6:
+		_axis_ok[key] = true
+	return v if bool(_axis_ok.get(key, false)) else 0.0
+
+
+## The small tick of a menu moving on. Ticks closer together than this are one tick.
+static func ui_tick(db := -12.0, pitch := 1.5) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _tick_ms < 110:
+		return
+	_tick_ms = now
+	Sfx.play(&"ui_pick", db, pitch)
+
+
 static func pad_style_resolved() -> String:
 	var pref := String(Profile.data.options.get("pad_style", "auto"))
 	if pref in ["xbox", "dualshock"]:

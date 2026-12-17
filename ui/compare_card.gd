@@ -2,7 +2,8 @@ class_name CompareCard
 extends CanvasLayer
 ## Picking up a weapon or armour: the game eases to a stop, the view closes in on the item,
 ## and two round dials bloom either side of it, what you hold and what you found, each with
-## its numbers in smaller circles round the rim. E takes it, Q leaves it.
+## its numbers in smaller circles round the rim. E takes it, Q or Esc leaves it (on a controller
+## the use button or A / Cross takes it, B / Circle leaves it).
 
 const ZOOM := 26.0
 const EASE_TIME := 0.28
@@ -15,6 +16,7 @@ var _root: Control
 var _pops: Array[Control] = []    ## the circles, in the order they bloom
 var _closing := false
 var _tween: Tween
+var _opened_ms := 0
 
 
 static func show_for(the_loot: Loot, p: Player) -> void:
@@ -28,6 +30,7 @@ static func show_for(the_loot: Loot, p: Player) -> void:
 
 func _ready() -> void:
 	open_now = true
+	_opened_ms = Time.get_ticks_msec()
 	layer = 20
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
@@ -73,6 +76,18 @@ func _zoom(v: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		# the press that opened this is not read again as an answer
+		if Time.get_ticks_msec() - _opened_ms < 150:
+			get_viewport().set_input_as_handled()
+			return
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_A, JOY_BUTTON_X:
+				_choose(true)
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				_choose(false)
+		get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match (event as InputEventKey).physical_keycode:
@@ -164,13 +179,13 @@ func _build() -> void:
 
 	var take := DeathFlow.Medal.new()
 	take.text = "TAKE"
-	take.key = "E"
+	take.key = "%s / %s" % [Options.btn_short(&"use"), Options.btn_short(&"confirm")] if Options.using_controller() else "E"
 	take.colour = Color("8a5c14")
 	_place(take, found_at + Vector2(-58.0, 280.0), 62.0)
 	take.pressed.connect(_choose.bind(true))
 	var leave := DeathFlow.Medal.new()
 	leave.text = "LEAVE"
-	leave.key = "Q"
+	leave.key = Options.btn_short(&"back") if Options.using_controller() else "Q / Esc"
 	leave.colour = Color("41364f")
 	_place(leave, found_at + Vector2(82.0, 288.0), 50.0)
 	leave.pressed.connect(_choose.bind(false))
