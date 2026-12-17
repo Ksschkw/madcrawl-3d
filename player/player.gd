@@ -721,6 +721,7 @@ func _use_charm(s: ItemStack) -> void:
 	Run.charm_cooldowns[s.id] = cd
 	Sfx.play(&"perk", 0.0, 1.15)
 	said.emit("%s invoked! (Ready in %d floor%s)" % [Run.display_name(s), cd, "" if cd == 1 else "s"])
+	Effects.explain(ctx, self)
 	pack.changed.emit()
 
 
@@ -842,6 +843,7 @@ func _pour(s: ItemStack) -> void:
 	Effects.apply(def.on_pour, ctx)
 	Run.identify(def.id)
 	said.emit("poured the " + Run.display_name(s))
+	Effects.explain(ctx, self)
 	Bus.item_used.emit(def.id, &"pour", self)
 
 
@@ -935,6 +937,7 @@ func _read_scroll(s: ItemStack, chosen: ItemStack = null) -> void:
 		said.emit("%s -> %s" % [def.name, Run.display_name(ctx.stack)])
 	else:
 		said.emit("read " + def.name)
+	Effects.explain(ctx, self)
 	Sfx.play(&"ui_praise", -2.0, 1.15)
 	Bus.item_used.emit(def.id, &"read", self)
 
@@ -948,6 +951,7 @@ func _burn_scroll(s: ItemStack) -> void:
 	Effects.apply(def.get("on_burn", []), ctx)
 	Run.identify(def.id)
 	said.emit("burned " + def.name)
+	Effects.explain(ctx, self)
 	Sfx.at(&"ignite", at, -2.0, 1.1)
 	Bus.item_used.emit(def.id, &"burn", self)
 
@@ -1021,6 +1025,7 @@ func _zap_wand(s: ItemStack) -> void:
 	_wand_beam(eye() - cam.global_basis.z * 0.5 + cam.global_basis.x * 0.2, at, def.get("color", Color.CYAN))
 	Sfx.play(&"perk", -1.0, 1.3)
 	said.emit(Run.display_name(s))
+	Effects.explain(ctx, self)
 	pack.changed.emit()
 	Bus.item_used.emit(def.id, &"zap", self)
 
@@ -1038,6 +1043,7 @@ func _snap_wand(s: ItemStack) -> void:
 	_wand_beam(eye() - cam.global_basis.z * 0.4, at, def.get("color", Color.WHITE))
 	Sfx.at(&"boom", at, 0.0, 1.3)
 	said.emit("SNAPPED " + def.name)
+	Effects.explain(ctx, self)
 	Bus.item_used.emit(def.id, &"snap", self)
 
 
@@ -1077,6 +1083,8 @@ func _eat_food(s: ItemStack) -> void:
 		heal(4.0)
 	else:
 		Effects.apply(def.get("on_eat", []), ctx)
+		if ctx.hits == 0:
+			ctx.why = "Filling, but it did nothing more for you."
 	Sfx.play(&"ui_pick", 0.0, 0.85)
 	if xp_sys:
 		if xp_sys.skill_mod(&"food_heal") > 0.0:
@@ -1089,6 +1097,8 @@ func _eat_food(s: ItemStack) -> void:
 			if world and world.hud:
 				world.hud.trigger_upgrade(&"mut_eat_berserk", "Blood-Feast", Color("ff6a4a"))
 	said.emit("ate " + def.name)
+	if not def.get("on_eat", []).is_empty():
+		Effects.explain(ctx, self)
 	Bus.item_used.emit(def.id, &"eat", self)
 
 
@@ -1101,6 +1111,7 @@ func _plant_seed(s: ItemStack) -> void:
 	Effects.apply(def.get("on_plant", []), ctx)
 	Sfx.at(&"land", at, -2.0, 0.9)
 	said.emit("planted " + def.name)
+	Effects.explain(ctx, self)
 	Bus.item_used.emit(def.id, &"plant", self)
 
 
@@ -1744,7 +1755,8 @@ func _joy_look(delta: float) -> void:
 	var jid := Options.active_pad()
 	if jid < 0 or hp <= 0.0 or statuses.flag(&"cannot_act") or get_tree().paused or SpellCircle.any_open() or TitleScreen.open_now or not visible:
 		return
-	var eff_dz := maxf(pad_deadzone, 0.28)
+	# the looking stick's own dead centre (raised in the settings for a stick that drifts)
+	var eff_dz := Options.stick_dead(not Options.swap_sticks)
 	var jname := Input.get_joy_name(jid).to_lower()
 	var unmapped_ds := not Input.is_joy_known(jid) and ("dual" in jname or "sony" in jname or "wireless controller" in jname or "ps4" in jname or "ps5" in jname)
 	# R2 / RT: auto-explore, once per pull
@@ -2628,6 +2640,8 @@ func _drink_stack(s: ItemStack) -> void:
 	_rooted_t = 0.75
 	Sfx.play(&"perk")
 	said.emit("+%d health" % roundi(hp - before) if hp > before else "%s: %s" % [Run.display_name(s), def.get("note", "")])
+	if hp <= before:
+		Effects.explain(ctx, self)
 	_splash(def.get("color", Color.WHITE))
 	Bus.item_used.emit(def.id, &"drink", self)
 
@@ -3009,7 +3023,7 @@ func _feel(delta: float, spd: float) -> void:
 	cam.rotation.x = 0.0
 	_shake = maxf(0.0, _shake - real_dt * 1.8)
 	if _shake > 0.0:
-		var trauma := minf(_shake, 1.0)
+		var trauma := minf(_shake, 1.0) * Options.shake
 		var amp := trauma * trauma
 		cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * amp * 0.24
 		cam.rotation.x = randf_range(-1, 1) * amp * 0.055

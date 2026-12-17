@@ -660,7 +660,7 @@ static func light_crystal(world: Node, map: DungeonMap, c: Vector2i) -> void:
 		var lit_map: Dictionary = world.get_meta(&"lit_crystals", {})
 		lit_map[c] = true
 		world.set_meta(&"lit_crystals", lit_map)
-		if world.is_inside_tree() and Effects._lights < Effects.MAX_LIGHTS:
+		if world.is_inside_tree() and Effects.lights_free():
 			var l := OmniLight3D.new()
 			l.light_color = Color(0.45, 0.85, 1.0)
 			l.omni_range = 7.0

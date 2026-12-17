@@ -56,6 +56,7 @@ func _ready() -> void:
 		depth = Run.depth
 		floor_seed = Run.floor_seed()
 	Options.sound()
+	Options.video()
 	DisplayServer.window_set_title("Madcrawl")
 	# -- --introrender photographs the story's cave for the web page, and nothing else
 	if OS.get_cmdline_user_args().has("--introrender"):
@@ -946,27 +947,30 @@ func _pauseshot() -> void:
 	menu.press(settings)
 	await wait.call(0.5)
 	_save_shot("user://shots/pause_settings.png")
-	var paged: bool = menu._page == &"settings" and menu._page_box != null
-	# the page's own rows walk with the arrows, and Esc goes back out
-	var down := InputEventKey.new()
-	down.physical_keycode = KEY_DOWN
-	down.pressed = true
-	menu.raw_input(down)
-	menu.raw_input(down)
-	await wait.call(0.2)
-	var walked: bool = menu._page_box.is_ancestor_of(menu.get_viewport().gui_get_focus_owner())
-	menu._open_page(&"controller")
-	await wait.call(0.5)
-	_save_shot("user://shots/pause_controller.png")
-	var esc := InputEventKey.new()
-	esc.physical_keycode = KEY_ESCAPE
-	esc.pressed = true
-	menu.raw_input(esc)
-	var back_to_settings: bool = menu._page == &"settings"
-	await wait.call(0.2)
-	menu.raw_input(esc)
+	var paged: bool = menu._page == &"settings" and menu._panel != null
+	# the rows walk with the arrows, E turns the tab, Esc goes back out
+	var key := func(code: Key) -> void:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.pressed = true
+		menu.raw_input(ev)
+	key.call(KEY_DOWN)
+	key.call(KEY_DOWN)
+	var walked: bool = menu._panel._row == 1
+	var before_parry: bool = bool(Profile.data.options.get("parry_assist", false))
+	key.call(KEY_UP)
+	key.call(KEY_ENTER)
+	var flipped: bool = bool(Profile.data.options.get("parry_assist", false)) != before_parry
+	key.call(KEY_ENTER)
+	for tab in 3:
+		key.call(KEY_E)
+		await wait.call(0.4)
+		_save_shot("user://shots/pause_settings_%d.png" % (tab + 1))
+	var on_pad_tab: bool = menu._panel._tab == 3 and menu._panel._rows.size() >= 8
+	key.call(KEY_ESCAPE)
 	await wait.call(0.2)
 	var back_out: bool = menu._page == &"" and hud.pause_spell.is_open
+	var back_to_settings := flipped and on_pad_tab
 	print("PAUSESHOT items=%d settings=%s walked=%s back=%s/%s main_menu=%d no_lab=%s" % [
 		menu._items.size(), paged, walked, back_to_settings, back_out, to_title, no_lab])
 	asked = asked and paged and walked and back_to_settings and back_out and to_title >= 0 and no_lab
@@ -1340,12 +1344,18 @@ func _roomshot() -> void:
 	var room: Dictionary = map.rooms[index]
 	await pause.call(20)
 	var home := map.world_of(room.centre)
+	var only: PackedStringArray = []
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.substr(7).split(",")
 	for kind: StringName in SpecialRoom.ALL:
+		if not only.is_empty() and not only.has(String(kind)):
+			continue
 		for c in creatures.duplicate():
 			if c != player:
 				remove_creature(c)
 		for n in get_children():
-			if n is SpecialRoom or n is Trap or n is Loot or n is Pickup:
+			if n is SpecialRoom or n is Trap or n is Loot or n is Pickup or n is Tidbit:
 				n.queue_free()
 		for n: Node3D in view.decor.duplicate():
 			if is_instance_valid(n) and n.get_parent() == self:
@@ -1385,6 +1395,31 @@ func _roomshot() -> void:
 		await pause.call(80)
 		player.statuses.clear()
 		print("ROOMSHOT %s monsters=%d" % [kind, creatures.filter(func(c: Node) -> bool: return c != player).size()])
+	if only.has("choice"):
+		# the gold chain between things you may take only one of, and what happens when you do
+		for c in creatures.duplicate():
+			if c != player:
+				remove_creature(c)
+		var offers: Array[Loot] = []
+		var picks := [[&"weapon", &"sword"], [&"consumable", &"brew"], [&"consumable", &"firebomb"]]
+		for k in 3:
+			var at := home + Vector3(cos(TAU * k / 3.0), 0, sin(TAU * k / 3.0)) * 2.6
+			offers.append(_loot(picks[k][0], picks[k][1], map.cell_of(at)))
+		var link := ChoiceLink.bind(self, offers)
+		var look_from := home + Vector3(0, 0, 5.5)
+		player.global_position = look_from + Vector3.UP * 0.1
+		player.rotation.y = 0.0
+		player.head.rotation.x = -0.45
+		await pause.call(30)
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/room_choice.png")
+		offers[1].take(player)
+		await pause.call(14)
+		await RenderingServer.frame_post_draw
+		_save_shot("user://shots/room_choice_after.png")
+		await pause.call(60)
+		var left := offers.filter(func(o: Variant) -> bool: return is_instance_valid(o) and not (o as Node).is_queued_for_deletion()).size()
+		print("ROOMSHOT choice left=%d link_gone=%s" % [left, not is_instance_valid(link)])
 	print("ROOMSHOT done %d" % SpecialRoom.ALL.size())
 	get_tree().quit()
 
@@ -2847,6 +2882,12 @@ func _populate() -> void:
 						_loot_from_bag(spots.pop_back(), rng)
 					if not spots.is_empty() and rng.randf() < 0.65:
 						_loot_from_bag(spots.pop_back(), rng)
+				# a small story left in the room: a boot of coins, a note, a warning scratched in stone
+				if not spots.is_empty() and rng.randf() < 0.4:
+					var tk: StringName = Tidbit.KINDS[rng.randi() % Tidbit.KINDS.size()]
+					var tat := map.world_of(spots.pop_back())
+					tat.y = map.height_at(tat)
+					add_child(Tidbit.make(self, tat, tk, i, rng.randi()))
 	machine = Machine.setup_floor(self, rng)
 	# Spawn roaming patrols across floors 1..8
 	if not map.patrols.is_empty():
@@ -3192,8 +3233,7 @@ func _vault_loot(spots: Array[Vector2i]) -> void:
 			lt.stack.known = true
 			lt.stack.enchant = 1
 		offers.append(lt)
-	for o in offers:
-		o.altar_mates = offers.duplicate()
+	ChoiceLink.bind(self, offers)
 
 
 ## Spawns a randomized item from Run.bags with depth-appropriate affixes/enchants/runics.

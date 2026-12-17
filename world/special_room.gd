@@ -21,6 +21,13 @@ const ALL := {
 	&"prize_flame": [3, "Something precious, ringed by scorched stone."],
 	&"prize_guardians": [4, "Something precious, and statues that face it."],
 	&"prize_flood": [2, "Something precious. The floor is damp."],
+	# rooms of this game's own: each has a danger to read, a trap to spring and a reason to stay
+	&"gauntlet": [2, "Every tile here is scratched with a number. Someone counted their steps."],
+	&"powder_store": [3, "Barrels stacked to the roof. The air tastes of sulphur."],
+	&"web_hollow": [1, "Silk hangs in sheets. Something here keeps a larder."],
+	&"rockfall": [2, "Cracks run across the ceiling. Dust sifts down as you breathe."],
+	&"glowcap_grotto": [3, "Pale mushrooms glow in rings. The air is thick with spores."],
+	&"alchemist": [4, "Glass crunches underfoot. Something on the bench is still bubbling."],
 }
 const STONE := Color("5e544e")
 
@@ -49,7 +56,7 @@ static func assign(map: DungeonMap, depth: int, the_rng: RandomNumberGenerator) 
 		if r.kind in [&"merchant", &"shrine", &"library", &"apothecary", &"pedestal", &"captives", &"lore_altar", &"blood_altar", &"gamble_chest", &"secret_stash", &"chasm", &"catwalk", &"exit"]:
 			continue
 		rooms.append(i)
-	var want := 1 if depth <= 2 else (2 if depth <= 5 else 3)
+	var want := 2 if depth <= 2 else (3 if depth <= 5 else 4)
 	while want > 0 and not rooms.is_empty() and not kinds.is_empty():
 		var room: int = rooms[the_rng.randi() % rooms.size()]
 		var pick: StringName = kinds[the_rng.randi() % kinds.size()]
@@ -194,6 +201,71 @@ func _fill() -> void:
 		&"ambush":
 			_prize_on_pedestal(1)
 			_decor(centre + Vector3(1.6, 0, 1.0), _bones)
+		&"gauntlet":
+			_fill_gauntlet()
+		&"powder_store":
+			for i in mini(7, spots.size() - 4):
+				world._breakable(&"oilbarrel", _spot())
+			for i in 3:
+				_decor(_at(_spot()), _crates)
+			_spawn(&"goblin_engineer")
+			_spawn(&"goblin_pyromaniac")
+			if world.depth >= 4:
+				_spawn(&"goblin_pyromaniac")
+			for i in 2:
+				world._loot(&"consumable", &"firebomb", _spot()).stack = ItemStack.make(&"firebomb", rng.randi_range(2, 3))
+			_gold(rng.randi_range(15, 30))
+		&"web_hollow":
+			for i in mini(6, spots.size() / 3):
+				world.add_child(Trap.make(world, _at(_spot()), &"web", rng.randf() < 0.5))
+			for i in 2 + mini(2, world.depth / 2):
+				_spawn(&"cave_spider", i % 2 == 0)
+			for i in 3:
+				# what the spiders caught, still wrapped, and what it was carrying
+				var at := _spot()
+				_decor(_at(at), _cocoon)
+				if i < 2:
+					world._loot_from_bag(at, rng, 0)
+				else:
+					_gold(rng.randi_range(8, 18))
+		&"rockfall":
+			for i in mini(5, spots.size() / 3):
+				world.add_child(Trap.make(world, _at(_spot()), &"falling_rock", false))
+			for i in 5:
+				_decor(_at(_spot()), _rubble)
+			_decor(_at(_spot()), _minecart)
+			var miner := _spot()
+			_decor(_at(miner), _bones)
+			world._loot_from_bag(miner, rng, 1)
+			for i in 4:
+				_gold(rng.randi_range(6, 14))
+			_spawn(&"centipede" if world.depth >= 3 else &"rat", false)
+		&"glowcap_grotto":
+			for i in 7:
+				_decor(_at(_spot()), _glowcaps)
+			for i in 2:
+				world.add_child(Trap.make(world, _at(_spot()), &"gas_confusion", false))
+			for i in 2:
+				_spawn(&"bloat" if i == 0 else &"spitter", false)
+			for i in 3:
+				world._loot(&"consumable", &"mushroom", _spot())
+			world._loot_from_bag(_spot(), rng, 1)
+		&"alchemist":
+			_decor(centre + Vector3(0, 0, -1.4), _bench)
+			var pot := Cauldron.new()
+			pot.world = world
+			pot.position = centre + Vector3(0, 0, 0.6)
+			world.add_child(pot)
+			if world.view:
+				world.view.decor.append(pot)
+			for i in 2:
+				world.add_child(Trap.make(world, _at(_spot()), &"gas_poison" if i == 0 else &"gas_confusion", false))
+			for i in 4:
+				_decor(_at(_spot()), _glass)
+			for i in 2:
+				world._loot(&"consumable", &"brew", _spot())
+			_spawn(&"acid_mound", false)
+			_spawn(&"goblin_mystic")
 		_:
 			_prize_on_pedestal(2)
 			if kind == &"prize_guardians":
@@ -202,6 +274,38 @@ func _fill() -> void:
 					_decor(centre + Vector3(cos(a), 0, sin(a)) * 2.6, _guardian).rotation.y = atan2(-cos(a), -sin(a))
 			elif kind == &"prize_flame":
 				_decor(centre, _scorch)
+
+
+## A walk across a floor of traps to a chest of good things on the far side. Some traps show, some
+## do not, and the one who tried before you lies where theirs went off.
+func _fill_gauntlet() -> void:
+	var map: DungeonMap = world.map
+	var pool: Array = [&"dart", &"arrow", &"net", &"squeaky_board"]
+	if world.depth >= 2:
+		pool.append(&"bear_trap")
+	if world.depth >= 3:
+		pool.append_array([&"gas_confusion", &"flamethrower"])
+	var far := _spot()
+	for c: Vector2i in spots:
+		if Vector2(c - map.rooms[room_index].centre).length() > Vector2(far - map.rooms[room_index].centre).length():
+			far = c
+	spots.erase(far)
+	var at := _at(far)
+	_decor(at, _pedestal)
+	var loot: Loot = world._loot_from_bag(far, rng, 1)
+	loot.global_position = at + Vector3.UP * 1.05
+	var laid := 0
+	for c: Vector2i in spots.duplicate():
+		if laid >= mini(9, spots.size() / 2):
+			break
+		if (c.x + c.y) % 2 != 0 or c.distance_to(far) < 1.5:
+			continue
+		spots.erase(c)
+		world.add_child(Trap.make(world, _at(c), pool[rng.randi() % pool.size()], rng.randf() < 0.55))
+		laid += 1
+	var fallen := _spot()
+	_decor(_at(fallen), _bones)
+	_gold(rng.randi_range(10, 20))
 
 
 func _prize_on_pedestal(rarity: int) -> void:
@@ -317,6 +421,79 @@ func _next_wave() -> void:
 
 
 # --- furniture --------------------------------------------------------------------------
+
+func _crates(n: Node3D) -> void:
+	var wood := Color("6b4a2a")
+	for i in 3:
+		var h := 0.45 if i < 2 else 0.38
+		var p := Vector3(-0.28 + i * 0.56, h * 0.5, 0) if i < 2 else Vector3(0, 0.45 + h * 0.5, 0)
+		Look.part(n, Look.box(Vector3(h + 0.05, h, h + 0.05)), wood if i != 1 else wood.lightened(0.1), p, Vector3(0, rng.randf_range(-0.2, 0.2), 0))
+		Look.part(n, Look.box(Vector3(h + 0.07, 0.05, h + 0.07)), wood.darkened(0.35), p + Vector3(0, h * 0.25, 0))
+	n.add_child(Props.solid(0.6, 0.9))
+
+
+func _cocoon(n: Node3D) -> void:
+	var silk := Color("e8e2d2")
+	Look.part(n, Look.ball(0.32, 0.95), silk, Vector3(0, 0.36, 0), Vector3(0.3, 0, 0.9))
+	for i in 4:
+		Look.part(n, Look.cyl(0.33, 0.33, 0.03, 10), silk.darkened(0.15), Vector3(-0.25 + i * 0.17, 0.36, 0), Vector3(0, 0, PI * 0.5 + 0.9))
+	for i in 3:
+		Look.part(n, Look.box(Vector3(0.01, 1.6, 0.01)), silk, Vector3(rng.randf_range(-0.3, 0.3), 1.2, rng.randf_range(-0.3, 0.3)))
+
+
+func _rubble(n: Node3D) -> void:
+	for i in 6:
+		var r := rng.randf_range(0.12, 0.3)
+		Look.part(n, Look.ball(r, r * 1.3), STONE.lightened(rng.randf_range(-0.1, 0.1)), Vector3(rng.randf_range(-0.45, 0.45), r * 0.5, rng.randf_range(-0.45, 0.45)), Vector3(rng.randf(), rng.randf(), 0))
+	Look.part(n, Look.box(Vector3(1.1, 0.06, 0.12)), Color("5a3e24"), Vector3(0, 0.3, 0.1), Vector3(0, 0.5, 0.25))
+
+
+func _minecart(n: Node3D) -> void:
+	var iron := Color("3c3a40")
+	Look.part(n, Look.box(Vector3(1.0, 0.5, 0.7)), Color("5a3e24"), Vector3(0, 0.55, 0))
+	Look.part(n, Look.box(Vector3(1.06, 0.07, 0.76)), iron, Vector3(0, 0.82, 0))
+	for x: float in [-0.35, 0.35]:
+		for z: float in [-0.38, 0.38]:
+			Look.part(n, Look.cyl(0.17, 0.17, 0.07, 10), iron, Vector3(x, 0.2, z), Vector3(PI * 0.5, 0, 0))
+	for i in 5:
+		Look.part(n, Look.ball(0.1), Color("ffd24a"), Vector3(rng.randf_range(-0.3, 0.3), 0.85, rng.randf_range(-0.2, 0.2)), Vector3.ZERO, 0.4)
+	n.add_child(Props.solid(0.6, 1.0))
+
+
+func _glowcaps(n: Node3D) -> void:
+	var hue: Color = [Color("7fe0ff"), Color("b58cff"), Color("9dff8a")][rng.randi() % 3]
+	for i in 5:
+		var h := rng.randf_range(0.15, 0.55)
+		var at := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
+		Look.part(n, Look.cyl(0.035, 0.05, h, 6), Color("e8e0d0"), at + Vector3(0, h * 0.5, 0))
+		Look.part(n, Look.ball(0.09 + h * 0.2, 0.08 + h * 0.12), hue, at + Vector3(0, h, 0), Vector3.ZERO, 1.6)
+	var light := OmniLight3D.new()
+	light.light_color = hue
+	light.light_energy = 0.9
+	light.omni_range = 3.2
+	light.position = Vector3(0, 0.6, 0)
+	n.add_child(light)
+
+
+func _bench(n: Node3D) -> void:
+	var wood := Color("5a3e24")
+	Look.part(n, Look.box(Vector3(2.2, 0.1, 0.8)), wood, Vector3(0, 0.9, 0))
+	for x: float in [-1.0, 1.0]:
+		Look.part(n, Look.box(Vector3(0.1, 0.9, 0.7)), wood.darkened(0.2), Vector3(x, 0.45, 0))
+	var glass := [Color("6fd06f"), Color("e05a8a"), Color("5ab8ff"), Color("ffd24a")]
+	for i in 6:
+		var at := Vector3(-0.85 + i * 0.34, 0.95, rng.randf_range(-0.2, 0.2))
+		var g: Color = glass[i % glass.size()]
+		Look.part(n, Look.cyl(0.05, 0.1, 0.24, 8), g, at + Vector3(0, 0.12, 0), Vector3.ZERO, 0.5)
+		Look.part(n, Look.cyl(0.025, 0.025, 0.1, 6), g.lightened(0.2), at + Vector3(0, 0.29, 0), Vector3.ZERO, 0.5)
+	n.add_child(Props.solid(1.1, 1.0))
+
+
+func _glass(n: Node3D) -> void:
+	for i in 6:
+		Look.part(n, Look.box(Vector3(0.12, 0.02, 0.08)), Color(0.75, 0.95, 0.85), Vector3(rng.randf_range(-0.35, 0.35), 0.02, rng.randf_range(-0.35, 0.35)), Vector3(0, rng.randf() * TAU, 0), 0.3)
+	Look.part(n, Look.cyl(0.3, 0.3, 0.01, 12), Color(0.35, 0.7, 0.3, 1.0), Vector3(0, 0.01, 0), Vector3.ZERO, 0.4)
+
 
 func _bones(n: Node3D) -> void:
 	for i in 5:
@@ -456,6 +633,64 @@ class GoldPot extends Node3D:
 		p.gold += purse
 		p.said.emit("+%d gold" % purse)
 		Sfx.play(&"ui_pick")
+
+
+## A bubbling pot on the alchemist's fire: E stirs it, and what comes out is anyone's guess.
+class Cauldron extends Node3D:
+	var world: Node
+	var interact_reach := 2.6
+	var _stirs := 0
+
+	func _ready() -> void:
+		add_to_group(&"interact")
+		var pot := Node3D.new()
+		add_child(pot)
+		Look.part(pot, Look.cyl(0.5, 0.36, 0.6, 12), Color("2a2a30"), Vector3(0, 0.42, 0))
+		Look.part(pot, Look.cyl(0.53, 0.53, 0.06, 12), Color("3a3a44"), Vector3(0, 0.74, 0))
+		Look.part(pot, Look.cyl(0.46, 0.46, 0.03, 12), Color("7aff6a"), Vector3(0, 0.7, 0), Vector3.ZERO, 1.4)
+		for i in 3:
+			var a := TAU * i / 3.0
+			Look.part(pot, Look.cyl(0.05, 0.05, 0.3, 6), Color("2a2a30"), Vector3(cos(a) * 0.3, 0.1, sin(a) * 0.3))
+		for i in 5:
+			Look.part(pot, Look.ball(0.08), Color("ff8a2a"), Vector3(randf_range(-0.2, 0.2), 0.05, randf_range(-0.2, 0.2)), Vector3.ZERO, 2.0)
+		Look.bake(pot, "cauldron", 0.012)
+		var glow := OmniLight3D.new()
+		glow.light_color = Color("7aff6a")
+		glow.light_energy = 1.1
+		glow.omni_range = 4.0
+		glow.position = Vector3(0, 1.0, 0)
+		add_child(glow)
+		add_child(Props.solid(0.55, 0.8))
+
+	func prompt(_p: Player) -> String:
+		return "[E] Stir the cauldron"
+
+	func interact(p: Player) -> void:
+		_stirs += 1
+		var ctx := EffectCtx.make(world, self, p, global_position)
+		match randi() % 5:
+			0:
+				p.said.emit("A fresh brew bobs to the surface. You fish it out.")
+				world._loot(&"consumable", &"brew", world.map.cell_of(global_position + Vector3(0, 0, 1.0)))
+			1:
+				p.said.emit("The pot belches a cloud of green fumes!")
+				Effects.apply([{"do": &"gas", "type": &"caustic", "radius": 2.5, "volume": 0.7}], ctx)
+			2:
+				p.said.emit("The brew boils over and bursts into flame!")
+				var c: Vector2i = world.map.cell_of(global_position)
+				if world.sim:
+					world.sim.ignite(c + Vector2i(1, 0), 2)
+					world.sim.ignite(c + Vector2i(-1, 0), 2)
+			3:
+				p.statuses.add(&"hasted", 12.0)
+				p.said.emit("You taste the steam. Your heart races.")
+			_:
+				p.gold += 15
+				p.said.emit("Something clinks at the bottom: a handful of coins, boiled clean.")
+		Sfx.play(&"ui_pick", -2.0, 0.8)
+		if _stirs >= 2:
+			remove_from_group(&"interact")
+			p.said.emit("The cauldron goes cold and still.")
 
 
 ## NetHack's throne: sit and see what the crown of the dungeon gives you.

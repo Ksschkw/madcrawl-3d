@@ -255,6 +255,8 @@ func _burst(direct_target: Node3D = null) -> void:
 	var on_throw: Array = def.get("on_throw", [])
 	if not on_throw.is_empty():
 		Effects.apply(on_throw, ctx)
+		if by is Player:
+			Effects.explain(ctx, by)
 	if by is Player and def.get("cat") == &"potion":
 		Run.identify(item_id)
 	Sfx.at(&"burst", global_position)

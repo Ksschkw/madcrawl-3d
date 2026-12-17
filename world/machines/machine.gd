@@ -67,8 +67,7 @@ func _build_library(spots: Array[Vector2i], rng: RandomNumberGenerator) -> void:
 		if spots.is_empty():
 			break
 		offers.append(world._loot_from_bag(spots.pop_back(), rng, 1))
-	for o in offers:
-		o.altar_mates = offers.duplicate()
+	ChoiceLink.bind(world, offers)
 
 
 func _build_apothecary(spots: Array[Vector2i], rng: RandomNumberGenerator) -> void:

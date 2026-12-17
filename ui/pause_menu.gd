@@ -15,9 +15,9 @@ var world: Node
 var hud: Node
 var _info := ""
 var _hover := -1
-var _page_repeat := PadNav.Repeat.new()
-var _page := &""           ## "settings" or "controller" while a settings page is up
+var _page := &""           ## "settings" while the settings are up
 var _page_box: Control
+var _panel: SettingsPanel
 var _lift := PackedFloat32Array()
 var _sure := -1            ## a wedge asking to be clicked again before it throws the run away
 var _help := false
@@ -191,10 +191,9 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_t += real
 	if _page != &"":
-		# the left stick walks the page's rows, one step per push
-		var d := _page_repeat.tick(real)
-		if d != Vector2.ZERO:
-			_page_step(d)
+		# the left stick walks the settings' rows, one step per push
+		if _panel:
+			_panel.stick_tick(real)
 	elif not _help and not _items.is_empty():
 		var pads := Input.get_connected_joypads()
 		if not pads.is_empty():
@@ -412,7 +411,7 @@ func _to_title() -> void:
 	Transition.run(tree, tree.change_scene_to_file.bind("res://game/main.tscn"), "MADCRAWL")
 
 
-## The settings pages, drawn in the circle where the wedges were.
+## The settings, drawn in the circle where the wedges were.
 func _open_page(id: StringName) -> void:
 	_close_page()
 	_help = false
@@ -421,110 +420,39 @@ func _open_page(id: StringName) -> void:
 	_hover = -1
 	_sure = -1
 	var wrap := CenterContainer.new()
-	wrap.position = MID - Vector2(330, 380)
-	wrap.size = Vector2(660, 760)
-	wrap.theme = GameTheme.make()
+	wrap.position = MID - Vector2(340, 390)
+	wrap.size = Vector2(680, 780)
 	add_child(wrap)
 	_page_box = wrap
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(600, 0)
-	wrap.add_child(card)
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override(&"separation", 8)
-	card.add_child(outer)
-	var head := Control.new()
-	var title := "SETTINGS" if id == &"settings" else "CONTROLLER"
-	head.custom_minimum_size = Vector2(0, 50)
-	head.draw.connect(func() -> void:
-		Scrawl.draw(head, title, head.size * 0.5, 32.0, Color(1.0, 0.82, 0.38), 0, 0.1))
-	outer.add_child(head)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	scroll.custom_minimum_size = Vector2(580, 300)
-	outer.add_child(scroll)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override(&"separation", 10)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(col)
-	if id == &"settings":
-		SettingsRows.general(col, func() -> void: _open_page(&"controller"))
-	else:
-		SettingsRows.controller(col, false)
-	var back := Button.new()
-	back.text = "Back   [%s]" % (Options.btn_short(&"back") if Options.using_controller() else "Esc")
-	back.focus_mode = Control.FOCUS_NONE
-	back.add_theme_font_override(&"font", GameTheme.body(800))
-	back.pressed.connect(_page_back)
-	outer.add_child(back)
-	await get_tree().process_frame
-	if is_instance_valid(wrap) and _page_box == wrap:
-		# as tall as its rows, up to what fits in the circle (more than that scrolls)
-		scroll.custom_minimum_size.y = minf(col.get_combined_minimum_size().y + 4.0, 560.0)
-		var all := PadNav.controls(wrap)
-		if not all.is_empty() and Options.using_controller():
-			all[0].focus_mode = Control.FOCUS_ALL
-			all[0].grab_focus()
+	var panel := SettingsPanel.new(430.0)
+	panel.back_requested.connect(_page_back)
+	wrap.add_child(panel)
+	_panel = panel
 
 
 func _close_page() -> void:
 	if _page_box:
 		_page_box.queue_free()
 		_page_box = null
+		_panel = null
 	if _page != &"":
 		Profile.save()
 	_page = &""
 
 
-## Back from a page: the controller page goes back to Settings, Settings back to the wedges.
+## Back from the settings to the wedges, with Settings still pointed at.
 func _page_back() -> void:
 	Sfx.play(&"ui_pick", -6.0, 0.9)
-	if _page == &"controller":
-		_open_page(&"settings")
-	else:
-		_close_page()
-		_hover = 5
-
-
-func _page_step(d: Vector2) -> void:
-	if _page_box == null:
-		return
-	var cur := get_viewport().gui_get_focus_owner()
-	if cur and not _page_box.is_ancestor_of(cur):
-		cur = null
-	if d.x != 0.0 and cur and PadNav.nudge(cur, int(d.x)):
-		return
-	PadNav.focus(PadNav.step(_page_box, cur, d))
+	_close_page()
+	for i in _items.size():
+		if String(_items[i].title) == "Settings":
+			_hover = i
 
 
 func _page_input(event: InputEvent) -> bool:
-	if event is InputEventJoypadButton and event.pressed:
-		match (event as InputEventJoypadButton).button_index:
-			JOY_BUTTON_B, JOY_BUTTON_START:
-				_page_back()
-				return true
-			JOY_BUTTON_A:
-				var cur := get_viewport().gui_get_focus_owner()
-				if cur and _page_box and _page_box.is_ancestor_of(cur):
-					PadNav.press(cur)
-				else:
-					_page_step(Vector2.DOWN)
-				return true
-	var d := PadNav.dir_of(event)
-	if d != Vector2.ZERO:
-		_page_step(d)
+	if _panel and _panel.handle(event):
 		return true
-	if event is InputEventKey and event.pressed and not event.echo:
-		match (event as InputEventKey).physical_keycode:
-			KEY_ESCAPE:
-				_page_back()
-				return true
-			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-				var cur := get_viewport().gui_get_focus_owner()
-				if cur and _page_box and _page_box.is_ancestor_of(cur):
-					PadNav.press(cur)
-				return true
-	# the mouse goes on to the page's own buttons and sliders
+	# the mouse goes on to the settings' own rows
 	return false
 
 

@@ -11,6 +11,8 @@ var power := 1.0         ## enchant level, wand grade, potion grade, status stac
 var item := {}           ## the definition that caused it, if any
 var stack: ItemStack = null  ## the specific stack targeted or used, if any
 var quiet := false       ## damage over time: no flinch, no hit sound, no grudge
+var hits := 0            ## how many effects in the list found something to act on
+var why := ""            ## what to tell the player when none did
 
 
 static func make(w: Node, by: Node3D, on: Node3D, at: Vector3) -> EffectCtx:

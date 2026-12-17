@@ -51,6 +51,7 @@ var _diorama: TitleDiorama
 var _panel: Control
 var _panel_repeat := PadNav.Repeat.new()
 var _panel_id := &""
+var _settings_panel: SettingsPanel
 var _story: Intro              ## the opening story, while it plays over this
 var _page_story := false       ## the web page is still telling it
 
@@ -166,7 +167,9 @@ func _process(delta: float) -> void:
 			_diorama.process_mode = Node.PROCESS_MODE_INHERIT
 	if held():
 		return
-	if _panel and not _leaving:
+	if _settings_panel and not _leaving:
+		_settings_panel.stick_tick(delta)
+	elif _panel and not _leaving:
 		var d := _panel_repeat.tick(delta)
 		if d != Vector2.ZERO:
 			_panel_step(d)
@@ -183,6 +186,9 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	Options.note_input(event)
 	if _leaving or held():
+		return
+	if _settings_panel and (event is InputEventJoypadButton or event is InputEventKey) and _settings_panel.handle(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventJoypadButton and event.pressed:
 		get_viewport().set_input_as_handled()
@@ -441,6 +447,16 @@ func _open_panel(id: StringName) -> void:
 	_close_panel()
 	_panel_id = id
 	Sfx.play(&"ui_pick", -4.0, 0.9)
+	if id == &"settings":
+		var holder := CenterContainer.new()
+		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(holder)
+		_settings_panel = SettingsPanel.new(minf(460.0, get_viewport().get_visible_rect().size.y - 260.0))
+		_settings_panel.back_requested.connect(_close_panel)
+		holder.add_child(_settings_panel)
+		_panel = holder
+		return
 	var wrap := CenterContainer.new()
 	wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -453,7 +469,7 @@ func _open_panel(id: StringName) -> void:
 	col.add_theme_constant_override(&"separation", 10)
 	card.add_child(col)
 	var head := Control.new()
-	var title: String = {&"how": "HOW TO PLAY", &"settings": "SETTINGS", &"controller": "CONTROLLER", &"credits": "CREDITS"}[id]
+	var title: String = {&"how": "HOW TO PLAY", &"credits": "CREDITS"}[id]
 	head.custom_minimum_size = Vector2(0, 54)
 	head.draw.connect(func() -> void:
 		Scrawl.draw(head, title, head.size * 0.5, 34.0, Color(1.0, 0.82, 0.38), 0, 0.1))
@@ -470,10 +486,6 @@ func _open_panel(id: StringName) -> void:
 				var b := GameTheme.label(row[1], &"Small", true)
 				b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				col.add_child(b)
-		&"settings":
-			_settings(col)
-		&"controller":
-			_controller_settings(col)
 	var back := Button.new()
 	back.text = Options.adapt_text("Back   [Esc]")
 	back.focus_mode = Control.FOCUS_NONE
@@ -519,14 +531,7 @@ func _close_panel() -> void:
 	if _panel:
 		_panel.queue_free()
 		_panel = null
-		if _panel_id in [&"settings", &"controller"]:
+		_settings_panel = null
+		if _panel_id == &"settings":
 			Profile.save()
 		_panel_id = &""
-
-
-func _settings(col: VBoxContainer) -> void:
-	SettingsRows.general(col, func() -> void: _open_panel(&"controller"))
-
-
-func _controller_settings(col: VBoxContainer) -> void:
-	SettingsRows.controller(col)

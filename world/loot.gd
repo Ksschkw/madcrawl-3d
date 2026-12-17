@@ -18,6 +18,7 @@ var _home_y := 0.0
 var _floating := false
 var interact_reach := 2.6
 var altar_mates: Array[Loot] = []   ## on an altar you may take only one: the rest vanish
+var choice_link: Node = null        ## the gold chain that ties those together, if one was drawn
 
 
 static func make(w: Node, the_kind: StringName, the_id: StringName, at: Vector3) -> Loot:
@@ -94,7 +95,7 @@ func _build() -> void:
 	_light.position.y = 1.0 if _floating else 0.35
 	add_child(_light)
 	_label = Label3D.new()
-	_label.text = title() + ("\n[CHOOSE ONE]" if not altar_mates.is_empty() else "")
+	_label.text = title() + ("\nCHOOSE ONE: the others vanish" if not altar_mates.is_empty() else "")
 	_label.font = GameTheme.TITLE
 	_label.font_size = 56
 	_label.pixel_size = 0.0045
@@ -209,7 +210,8 @@ func title() -> String:
 
 func prompt(p: Player) -> String:
 	var full := kind == &"consumable" and not p.pack.can_take(stack if stack else ItemStack.make(id))
-	return (p.no_room_for(stack if stack else ItemStack.make(id)) + "  —  " if full else "[E] take  ") + describe(p)
+	var only_one := "  (the others vanish)" if not altar_mates.is_empty() else ""
+	return (p.no_room_for(stack if stack else ItemStack.make(id)) + "  —  " if full else "[E] take%s  " % only_one) + describe(p)
 
 
 func interact(p: Player) -> void:
@@ -277,10 +279,14 @@ func take(p: Player) -> void:
 		return                      # it stays where it is
 	Sfx.play(&"ui_pick")
 	var from_altar := not altar_mates.is_empty()
-	for o in altar_mates:
-		if is_instance_valid(o) and o != self:
-			o.queue_free()
+	if is_instance_valid(choice_link):
+		choice_link.call(&"snap", self)
+	else:
+		for o in altar_mates:
+			if is_instance_valid(o) and o != self:
+				o.queue_free()
 	altar_mates.clear()
+	choice_link = null
 	var real_kind := kind
 	if real_kind in [&"weapon", &"armor"] and Defs.item(id).get("cat", &"") not in [&"weapon", &"armour"]:
 		real_kind = &"consumable"

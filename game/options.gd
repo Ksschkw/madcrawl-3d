@@ -5,12 +5,43 @@ class_name Options
 static func sound() -> void:
 	var v := float(Profile.data.options.get("volume", 0.8))
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v / 0.8, 0.0001)))
+	ambience = clampf(float(Profile.data.options.get("ambience", 1.0)), 0.0, 1.0)
+	if Sfx.inst:
+		Sfx.inst.call(&"set_ambience_level", ambience)
+
+
+## Screen settings: fullscreen (not on the web page, which has its own button) and shake.
+static func video() -> void:
+	shake = clampf(float(Profile.data.options.get("shake", 1.0)), 0.0, 1.0)
+	if OS.has_feature("web") or DisplayServer.get_name() == "headless":
+		return
+	var full := bool(Profile.data.options.get("fullscreen", false))
+	var mode := DisplayServer.window_get_mode()
+	var is_full := mode in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if full and not is_full:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	elif not full and is_full:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 static var input_is_pad := false
 static var _pad_inited := false
 static var last_pad := -1      ## the controller that last did something: the one we read
 static var swap_sticks := false ## the left stick turns the view and the right one walks (Controller settings)
+static var dead_left := 0.26    ## how far each stick must lean before it counts: raised for a stick that drifts
+static var dead_right := 0.28
+static var shake := 1.0         ## how hard the screen shakes, 0 to 1 (Video settings)
+static var ambience := 1.0      ## the cave's background sound, 0 to 1 (Audio settings)
+
+
+## The dead centre of one stick, by where it sits on the controller (not by what it does).
+static func stick_dead(physical_right: bool) -> float:
+	return dead_right if physical_right else dead_left
+
+
+## The stick that walks and the stick that looks, by where they sit on the controller.
+static func walk_is_right() -> bool:
+	return swap_sticks
 
 
 static func note_input(event: InputEvent) -> void:
@@ -78,6 +109,7 @@ static func stick(jid: int, right: bool, dead := 0.3) -> Vector2:
 		return Vector2.ZERO
 	if swap_sticks:
 		right = not right
+	dead = maxf(dead, stick_dead(right))
 	var ax := JOY_AXIS_RIGHT_X if right else JOY_AXIS_LEFT_X
 	var ay := JOY_AXIS_RIGHT_Y if right else JOY_AXIS_LEFT_Y
 	if right and unmapped_ds(jid):
@@ -240,11 +272,15 @@ static func adapt_text(text: String) -> String:
 
 
 static func apply_controller() -> void:
-	var dz := clampf(float(Profile.data.options.get("pad_deadzone", 0.30)), 0.12, 0.50)
+	var o: Dictionary = Profile.data.options
+	var old_dz := float(o.get("pad_deadzone", 0.26))
+	dead_left = clampf(float(o.get("pad_dead_left", old_dz)), 0.08, 0.85)
+	dead_right = clampf(float(o.get("pad_dead_right", maxf(old_dz, 0.28))), 0.08, 0.85)
 	if not Input.get_connected_joypads().is_empty() and not _pad_inited:
 		_pad_inited = true
 		input_is_pad = true
 	swap_sticks = bool(Profile.data.options.get("pad_swap_sticks", false))
+	var dz := stick_dead(swap_sticks)
 	# walking is on the left stick, or on the right one when the sticks are swapped (a DualShock the
 	# system does not know reports the right stick's up-down on axis 5)
 	var walk_x := JOY_AXIS_RIGHT_X if swap_sticks else JOY_AXIS_LEFT_X
@@ -309,8 +345,6 @@ static func apply(player: Player) -> void:
 	player.pad_rumble = bool(o.get("pad_rumble", true))
 	player.assists["parry_bonus"] = bool(o.get("parry_assist", false))
 	player.assists["hold_repeat"] = bool(o.get("hold_repeat", false))
-	var first := bool(o.get("first_person", false))
-	player.third_person = not first
-	player._tp_blend = 0.0 if first else 1.0
 	apply_controller()
 	sound()
+	video()

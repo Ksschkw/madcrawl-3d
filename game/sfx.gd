@@ -96,6 +96,12 @@ static func at(id: StringName, where: Vector3, gain_db := 0.0, pitch := 1.0) -> 
 	p.play()
 
 
+## The cave air's loudness, 0 (off) to 1 (as made).
+func set_ambience_level(level: float) -> void:
+	if _ambience:
+		_ambience.volume_db = -14.0 + linear_to_db(maxf(level, 0.0001))
+
+
 ## A low bed of cave air, started once.
 func start_ambience() -> void:
 	if _ambience:
@@ -107,6 +113,7 @@ func start_ambience() -> void:
 	_ambience = AudioStreamPlayer.new()
 	_ambience.stream = s
 	_ambience.volume_db = -14.0
+	set_ambience_level(Options.ambience)
 	_ambience.process_mode = Node.PROCESS_MODE_ALWAYS   # the cave keeps breathing while you read
 	add_child(_ambience)
 	_ambience.play()
