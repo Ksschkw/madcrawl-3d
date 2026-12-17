@@ -18,6 +18,7 @@ var _closing := false
 var _picking := false
 var _sel := 0
 var _joy_axis_cd := 0.0
+var _stick_armed := false     ## the stick has been seen back in the middle since this opened
 var _hint_line: Label
 var _dealt := false        ## the medals have finished dropping in
 var _pad_was := false
@@ -181,10 +182,13 @@ func _process(delta: float) -> void:
 		var rx := Options.stick(jid, true, 0.0).x
 		if absf(rx) > absf(lx):
 			lx = rx
+		# one step per push, and the stick has to come back to the middle before the next: a stick
+		# already leaning when the card opened, or one that drifts or sticks, moves nothing more
 		if absf(lx) < 0.3:
-			_joy_axis_cd = 0.0        # back in the middle: the next push moves at once
-		elif absf(lx) > 0.55 and _joy_axis_cd <= 0.0:
-			_joy_axis_cd = 0.3
+			_stick_armed = true
+		elif _stick_armed and absf(lx) > 0.6 and _joy_axis_cd <= 0.0:
+			_stick_armed = false
+			_joy_axis_cd = 0.15
 			_focus_choice(_sel + (1 if lx > 0.0 else -1))
 	if not _closing and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
