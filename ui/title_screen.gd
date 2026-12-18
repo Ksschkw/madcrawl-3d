@@ -1,8 +1,6 @@
 class_name TitleScreen
 extends CanvasLayer
-## The front door. A live 3D picture made of the game's own things (TitleDiorama, two covers
-## that take turns), the name top right in the first Madcrawl's own lettering and the menu under
-## it written in the same hand, which land with a knock. It is on screen before the first floor is dug: PLAY waits, with a bar,
+## The front door. A live 3D picture made of the game's own things. It is on screen before the first floor is dug: PLAY waits, with a bar,
 ## until the floor is ready, then an iris takes you in.
 
 signal dismissed

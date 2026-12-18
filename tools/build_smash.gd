@@ -2,7 +2,6 @@ extends SceneTree
 ## Bakes the chunk caches the game bursts at runtime (res://stm_cache/), in the layout
 ## Smash The Mesh loads: root > RigidBody3D > CollisionShape3D > MeshInstance3D.
 ##   godot --headless --path . --script res://tools/build_smash.gd
-## Copied from beast-gen's tools/build_smash.gd (Smash The Mesh by cloudofoz, MIT).
 ## Every piece is a SOLID lump cut from a closed shape by Voronoi planes, so a smashed
 ## pillar leaves real slabs with thickness, not paper. Shapes are baked at unit size and
 ## scaled when they burst.

@@ -1,9 +1,6 @@
 class_name FloorEvents
 extends Node
-## Things that happen to a floor while you are on it, as in the first Madcrawl: now and then,
-## somewhere you are not looking, something stirs. A run draws its own handful of them.
 
-## id: [first floor, what is heard, who comes, how many]
 const ALL := {
 	&"march_of_the_dead": [3, "You feel a cold chill run down your spine.", [&"skeleton"], 5],
 	&"summon_statues": [2, "You hear a loud THUD.", [], 3],

@@ -1,6 +1,6 @@
 class_name Person
 extends Creature
-## A person of the dungeon, built from beast-gen's riders (body, head, hair, helmet, gear,
+## A person of the dungeon (body, head, hair, helmet, gear,
 ## all randomised), holding things in their hands. Their role decides what they carry and
 ## how they behave:
 ##   drunk       mug in hand, wanders and sings, picks fights when kicked

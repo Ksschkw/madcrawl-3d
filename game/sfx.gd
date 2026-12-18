@@ -3,7 +3,7 @@ extends Node
 ##   Sfx.play(&"ui_pick")                      flat, in your ears
 ##   Sfx.at(&"crate", where, 1.0, 1.0)         in the room, quieter the further you are
 ## Files live in res://assets/sfx/ as name.ogg or name_1.ogg, name_2.ogg: a random take plays.
-## (Sounds from beast-gen's set.)
+
 
 const DIR := "res://assets/sfx/"
 ## name -> takes, volume db, random pitch +-, least seconds between two

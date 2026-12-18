@@ -1,7 +1,6 @@
 class_name Smash
 extends Node3D
-## Smashing things into solid chunks. Adapted from beast-gen's scripts/world/smash.gd, which
-## uses the Smash The Mesh addon (cloudofoz, MIT). The chunk caches are baked ahead of time
+## Smashing things into solid chunks. The chunk caches are baked ahead of time
 ## by tools/build_smash.gd, so nothing is fractured while you play: a break loads a cached
 ## scene, throws the pieces about with physics, lets them lie a few seconds, then shrinks
 ## them away.

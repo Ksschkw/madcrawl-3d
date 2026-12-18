@@ -1,5 +1,5 @@
 class_name Quotes
-## The quotes of the first Madcrawl (its nest/data/quotes.lua), shown on the way down to each
+
 ## floor. FIRST is its pick for the start of a game.
 
 const FIRST := [

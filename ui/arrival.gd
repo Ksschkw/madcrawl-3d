@@ -1,7 +1,7 @@
 class_name Arrival
 extends CanvasLayer
-## How every floor begins. First the words: a memory, if you have just died, then a quote, as the
-## first Madcrawl did on the way down. Then you are inside a capsule high on the wall, seeing
+## How every floor begins. First the words: a memory, if you have just died, then a quote
+## Then you are inside a capsule high on the wall, seeing
 ## green: you punch the glass until it gives, the camera comes out to watch you drop to the floor,
 ## and it settles behind your shoulder.
 ## A tap moves the words on; a tap during the break-out skips it.

@@ -1,6 +1,5 @@
 class_name Scrawl
 ## Lettering in the hand of the first Madcrawl: thin capitals scratched with one pen, redrawn a
-## little differently each time so the line shivers. Drawn from strokes, so it costs no download
 ## and is sharp at any size.
 
 # each letter: its width (in letter heights), then its strokes as x,y pairs, y running down

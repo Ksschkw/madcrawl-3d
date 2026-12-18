@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://decyownadihsp"
-path="res://.godot/imported/monster_sheet.png-504bd66f2943f7386c8e3a07bf4c5943.ctex"
+uid="uid://mtwt21j4utyj"
+path="res://.godot/imported/death_report.png-e7cb01889b845cf48a75ed9d863202b5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://docs/monster_sheet.png"
-dest_files=["res://.godot/imported/monster_sheet.png-504bd66f2943f7386c8e3a07bf4c5943.ctex"]
+source_file="res://screenshots/death_report.png"
+dest_files=["res://.godot/imported/death_report.png-e7cb01889b845cf48a75ed9d863202b5.ctex"]
 
 [params]
 

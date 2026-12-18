@@ -54,8 +54,7 @@ func _init() -> void:
 	quit()
 
 
-## The same clips on the people's skeleton (beast-gen riders: their own bone names, faces -Z,
-## arms hanging at an angle). Each rider bone is first turned to point the way the donor's
+## The same clips on the people's skeleton. Each rider bone is first turned to point the way the donor's
 ## bone does at rest, then given the donor's world turn for the frame.
 const RIDER_OUT := "res://creatures/anims/rider.res"
 const RIDER_BODY := "res://people/models/jockey_m.glb"

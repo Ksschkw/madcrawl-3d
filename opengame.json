@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opengame.io/schema/opengame.json",
+  "title": "MadCrawl",
+  "tagline": "auto",
+  "description": "A third-person procedural action roguelike and hack-and-slash dungeon crawler. Walk with WASD, Shift to run, Space to jump, Left Click to swing (hold for a heavy swing), Right Click to guard and parry, Ctrl or C to roll, E to interact, Tab for the item wheel, and M for all controls. Full gamepad support; keyboard and mouse recommended.",
+  "genre": "rpg",
+  "kind": "game",
+  "build": {
+    "command": "godot --headless --export-release 'Web' 'build/web/index.html'",
+    "output": "build/web"
+  },
+  "controls": ["keyboard", "mouse", "gamepad"],
+  "players": "single"
+}
